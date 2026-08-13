@@ -15,6 +15,7 @@ Thư mục này chứa plan implementation **chi tiết, tự đầy đủ ngữ
 - Ghi "Nhật ký triển khai thực tế" liên tục trong lúc code, không dồn đến cuối Phase.
 - Chỉ chuyển Phase tiếp theo khi Phase hiện tại có test đầy đủ và **pass thật** (chạy lệnh thật, không suy đoán).
 - Mỗi Phase xong phải cập nhật `CHANGELOG.md` + tick checklist "Definition of Done" ở cuối file phase tương ứng.
+- **Một Phase chỉ tính là Done khi cả backend lẫn frontend tương ứng đã implement + test pass thật** (không chỉ backend) — áp dụng từ Phase 1 trở đi. Quy ước UI/API-client/testing dùng chung cho frontend: xem [`frontend-conventions.md`](./frontend-conventions.md).
 - Test gọi API/service ngoài tốn phí → đánh dấu `@pytest.mark.smoke`, không chạy mặc định trong CI.
 - Báo cáo/comment quan trọng bằng tiếng Việt, code/tên biến bằng tiếng Anh.
 

@@ -1,11 +1,15 @@
+import { useState } from 'react'
+import { ProjectsPage } from '@/pages/ProjectsPage'
+import { ProjectDetailPage } from '@/pages/ProjectDetailPage'
+
 function App() {
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-white">
-      <h1 className="text-2xl font-medium text-gray-900">
-        Video Localization App
-      </h1>
-    </main>
-  )
+  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
+
+  if (selectedProjectId === null) {
+    return <ProjectsPage onSelectProject={setSelectedProjectId} />
+  }
+
+  return <ProjectDetailPage projectId={selectedProjectId} onBack={() => setSelectedProjectId(null)} />
 }
 
 export default App

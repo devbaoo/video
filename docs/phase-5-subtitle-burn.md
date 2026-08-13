@@ -185,6 +185,15 @@ POST /episodes/{id}/subtitle-burn   {vi_track_id: int, style: SubtitleStyleConfi
                                      -> tạo Job(job_type=SUBTITLE_BURN), enqueue, trả {job_id}
 ```
 
+## Frontend
+
+> Xem `docs/frontend-conventions.md` trước — quy ước UI/API-client/testing dùng chung cho mọi Phase. Mục này chỉ mô tả phần riêng của Phase 5.
+
+- **`frontend/src/api/subtitleBurn.ts`** — type `SubtitleStyleConfig` khớp chính xác Pydantic model backend (`position`, `font_family`, `font_size`, `primary_color_hex`, `outline_color_hex`, `outline_width`, `background_box`, `background_color_hex`, `background_opacity`, `margin_horizontal`, `margin_vertical`, `max_chars_per_line`, `max_lines`); hàm `burnSubtitle(episodeId, {vi_track_id, style})` (POST `.../subtitle-burn` → `{job_id}`).
+- Form cấu hình style: input cho từng field trên (vị trí = select top/bottom/middle, font = select/text, size = number, màu = `<input type="color">`, viền/nền = tương tự + toggle background box, margin = number).
+- Preview live ở mức đơn giản: 1 `<canvas>` hoặc `<div>` overlay text tĩnh mô phỏng vị trí/font/màu/nền theo style đang chọn (không bắt buộc render video thật — chỉ để người dùng hình dung trước khi burn thật) — cập nhật theo state form realtime, không gọi API.
+- Nút "Burn" gọi `burnSubtitle`, theo dõi qua `JobProgress` (tái dùng) — khi terminal, invalidate query episode để hiển thị asset file kết quả.
+
 ## Test cần viết
 
 **`tests/unit/test_word_wrap.py`**
@@ -207,6 +216,9 @@ POST /episodes/{id}/subtitle-burn   {vi_track_id: int, style: SubtitleStyleConfi
 ```bash
 cd backend
 ./.venv/Scripts/python.exe -m pytest -v
+cd ../frontend
+npm test -- --run       # toàn bộ vitest FE phải pass
+npm run build             # build production, TypeScript strict phải sạch
 ```
 
 ## Definition of Done
@@ -214,6 +226,7 @@ cd backend
 - [ ] Unit test `.ass` style parse lại khớp 100% với config đã truyền cho ≥3 bộ config khác nhau.
 - [ ] Integration test render thật pass (yêu cầu đã có font bundle).
 - [ ] Test tay: burn 1 video thật có subtitle tiếng Việt đủ dấu (ă, â, ê, ô, ơ, ư, đ...) → xem bằng mắt trong video output, không bị lỗi ô vuông/mất dấu.
+- [ ] Frontend: `npm test -- --run` + `npm run build` pass thật; form style + preview tĩnh hoạt động đúng, nút Burn theo dõi qua `JobProgress`.
 - [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
 
 ## Nhật ký triển khai thực tế

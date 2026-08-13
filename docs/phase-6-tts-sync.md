@@ -264,6 +264,14 @@ POST /episodes/{id}/tts/preview        {line_index: int, voice: str}
                                           (StreamingResponse audio/mpeg) — KHÔNG tạo Job, đồng bộ luôn (nhanh)
 ```
 
+## Frontend
+
+> Xem `docs/frontend-conventions.md` trước — quy ước UI/API-client/testing dùng chung cho mọi Phase. Mục này chỉ mô tả phần riêng của Phase 6.
+
+- **`frontend/src/api/tts.ts`** — hàm `generateTts(episodeId, {vi_track_id, voice})` (POST `.../tts` → `{job_id}`), `previewTtsLine(episodeId, {line_index, voice})` (POST `.../tts/preview` → trả blob audio/mpeg, dùng `URL.createObjectURL` để phát).
+- UI chọn voice (select danh sách voice edge-tts hỗ trợ tiếng Việt) + nút "Generate" gọi `generateTts`, theo dõi qua `JobProgress` (tái dùng) — khi terminal, invalidate query episode để hiển thị `narration.wav`/asset kết quả.
+- Nút "Preview" theo từng dòng: gọi `previewTtsLine`, phát bằng thẻ `<audio controls>` có sẵn của trình duyệt (không cần thư viện audio thêm) — không qua Job/WS vì đồng bộ, nhanh.
+
 ## Test cần viết
 
 **`tests/unit/test_sync_adjuster.py`** — quan trọng nhất Phase này, mock `get_or_synthesize` (trả `(fake_path, fake_duration)` theo kịch bản) và mock `_apply_atempo` (trả path giả, không chạy ffmpeg thật):
@@ -293,6 +301,9 @@ cd backend
 ./.venv/Scripts/python.exe -m alembic upgrade head
 ./.venv/Scripts/python.exe -m pytest -v
 ./.venv/Scripts/python.exe -m pytest -v -m smoke
+cd ../frontend
+npm test -- --run       # toàn bộ vitest FE phải pass
+npm run build             # build production, TypeScript strict phải sạch
 ```
 
 ## Definition của Done
@@ -301,6 +312,7 @@ cd backend
 - [ ] Smoke test full pipeline đo lệch thật trong ±200ms cho các dòng không warning.
 - [ ] Nghe thử thủ công `narration.wav` + video mixed — giọng đọc không bị "robot hoá" quá mức ở các dòng có atempo (nghe bằng tai, ghi nhận chủ quan vào báo cáo).
 - [ ] Đã thực nghiệm và ghi lại vào code comment/CHANGELOG: `edge-tts` `rate=X%` thực tế làm audio ngắn/dài đi bao nhiêu % so với X (map ratio→rate% có tuyến tính đủ tốt không, hay cần hiệu chỉnh hệ số) — đây là câu hỏi mở đã ghi trong `PLAN.md`.
+- [ ] Frontend: `npm test -- --run` + `npm run build` pass thật; nút Generate theo dõi qua `JobProgress`, Preview phát audio đúng dòng đã chọn.
 - [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
 
 ## Nhật ký triển khai thực tế

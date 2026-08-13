@@ -15,3 +15,8 @@ def create_project(payload: ProjectCreate, db: Session = Depends(get_db)) -> Pro
     db.commit()
     db.refresh(project)
     return project
+
+
+@router.get("/projects", response_model=list[ProjectRead])
+def list_projects(db: Session = Depends(get_db)) -> list[Project]:
+    return db.query(Project).order_by(Project.id).all()

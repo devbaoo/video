@@ -1,6 +1,7 @@
 from pydantic import BaseModel
 
 from app.models.enums import AssetType, EpisodeStatus, SourcePlatform
+from app.schemas.job import JobRead
 
 
 class EpisodeCreate(BaseModel):
@@ -30,5 +31,6 @@ class EpisodeRead(BaseModel):
     source_platform: SourcePlatform
     status: EpisodeStatus
     asset_files: list[AssetFileRead]
+    jobs: list[JobRead]
 
     model_config = {"from_attributes": True}

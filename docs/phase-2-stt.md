@@ -231,6 +231,15 @@ POST /episodes/{id}/subtitles/import         -> multipart upload .srt, validate 
 GET  /episodes/{id}/subtitles                -> list SubtitleTrack của episode
 ```
 
+## Frontend
+
+> Xem `docs/frontend-conventions.md` trước — quy ước UI/API-client/testing dùng chung cho mọi Phase. Mục này chỉ mô tả phần riêng của Phase 2.
+
+- **`frontend/src/api/subtitles.ts`** — type `SubtitleTrack`, `SubtitleLine` khớp `SubtitleTrack`/`.srt` parse output backend; hàm `transcribeEpisode(episodeId)` (POST `.../subtitles/transcribe` → `{job_id}`), `importSubtitle(episodeId, file)` (multipart POST `.../subtitles/import`), `listSubtitles(episodeId)` (GET `.../subtitles`).
+- Trong `ProjectDetailPage` (hoặc 1 trang con episode riêng nếu danh sách hành động episode bắt đầu dài): nút "Transcribe" gọi `transcribeEpisode`, theo dõi tiến độ qua `JobProgress` (tái dùng, không viết lại WS logic) — khi terminal, invalidate query subtitles để hiển thị kết quả.
+- Form import `.srt` có sẵn (input `type="file"` + nút "Import"), gọi `importSubtitle` trực tiếp (không qua Job/Celery, hiển thị kết quả/lỗi ngay theo response).
+- Sau khi có `SubtitleTrack`: hiển thị danh sách dòng phụ đề tiếng Trung kèm timestamp (đọc từ `.srt` đã parse hoặc field trả về từ `listSubtitles`) — dạng bảng đơn giản, chưa cần edit ở Phase này (edit thuộc Phase 3).
+
 ## Test cần viết
 
 **`tests/unit/test_device_detection.py`**
@@ -258,6 +267,9 @@ GET  /episodes/{id}/subtitles                -> list SubtitleTrack của episode
 cd backend
 ./.venv/Scripts/python.exe -m pytest -v
 ./.venv/Scripts/python.exe -m pytest -v -m smoke   # cần fixture audio + GPU hoặc CPU đủ mạnh (có thể chậm)
+cd ../frontend
+npm test -- --run       # toàn bộ vitest FE phải pass
+npm run build             # build production, TypeScript strict phải sạch
 ```
 
 ## Definition of Done
@@ -266,6 +278,7 @@ cd backend
 - [ ] Smoke test WER dưới ngưỡng với audio mẫu tự chuẩn bị.
 - [ ] Luồng import `.srt` có sẵn hoạt động độc lập, không gọi Whisper.
 - [ ] Fallback GPU lỗi → tự chuyển CPU đã verify (test hoặc log thủ công khi tắt CUDA_VISIBLE_DEVICES).
+- [ ] Frontend: `npm test -- --run` + `npm run build` pass thật; nút Transcribe theo dõi qua `JobProgress`, import `.srt` hoạt động, danh sách dòng phụ đề hiển thị đúng.
 - [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
 
 ## Nhật ký triển khai thực tế

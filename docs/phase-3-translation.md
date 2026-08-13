@@ -222,6 +222,14 @@ PATCH /subtitles/{track_id}/lines/{index}  {text: str} -> sửa trực tiếp 1 
                                              KHÔNG động vào TranslationCache (đây là bản người dùng tự sửa tay)
 ```
 
+## Frontend
+
+> Xem `docs/frontend-conventions.md` trước — quy ước UI/API-client/testing dùng chung cho mọi Phase. Mục này chỉ mô tả phần riêng của Phase 3.
+
+- **`frontend/src/api/translations.ts`** — type `SubtitleLine` (`{index, start_ms, end_ms, text}`) khớp response `GET .../lines`; hàm `translateTrack(trackId, {tone, model, target_language})` (POST `.../translate` → `{job_id}`), `listLines(trackId)` (GET `.../lines`), `updateLine(trackId, index, text)` (PATCH `.../lines/{index}`).
+- UI chọn tone (dropdown/select đơn giản: `neutral`/tone khác nếu backend định nghĩa thêm) + nút "Dịch" gọi `translateTrack`, theo dõi qua `JobProgress` (tái dùng) — khi terminal, invalidate query lines.
+- Bảng edit từng dòng: hiển thị `listLines` dạng bảng (timestamp + text), mỗi dòng cho phép inline edit (click vào ô text → input/textarea → blur hoặc Enter gọi `updateLine` qua `useMutation`, invalidate lines sau khi lưu) — không cần thư viện bảng phức tạp (dùng `<table>`/shadcn `Table` thuần).
+
 ## Test cần viết
 
 **`tests/unit/test_srt_line_roundtrip.py`**
@@ -249,6 +257,9 @@ cd backend
 ./.venv/Scripts/python.exe -m alembic upgrade head       # có bảng translation_cache
 ./.venv/Scripts/python.exe -m pytest -v
 OPENROUTER_API_KEY=sk-... ./.venv/Scripts/python.exe -m pytest -v -m smoke
+cd ../frontend
+npm test -- --run       # toàn bộ vitest FE phải pass
+npm run build             # build production, TypeScript strict phải sạch
 ```
 
 ## Definition of Done
@@ -257,6 +268,7 @@ OPENROUTER_API_KEY=sk-... ./.venv/Scripts/python.exe -m pytest -v -m smoke
 - [ ] Smoke test chạy được với API key thật, output đọc tự nhiên (review tay).
 - [ ] Re-run `translate_subtitle_track` lần 2 trên cùng input → 0 API call mới (toàn bộ lấy từ cache) — verify bằng cách đếm `client.chat.completions.create.call_count == 0` ở lần 2 trong 1 test riêng.
 - [ ] Edit tay 1 dòng qua `PATCH .../lines/{index}` không đụng tới các dòng khác, không gọi LLM.
+- [ ] Frontend: `npm test -- --run` + `npm run build` pass thật; nút Dịch theo dõi qua `JobProgress`, bảng edit inline lưu đúng dòng qua `PATCH`.
 - [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
 
 ## Nhật ký triển khai thực tế

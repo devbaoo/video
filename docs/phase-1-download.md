@@ -353,7 +353,51 @@ WS   /ws/jobs/{id}                 -> loop: query Job mỗi 1s (asyncio.sleep(1)
                                        thuộc {SUCCESS, FAILED}. (MVP dùng DB polling thay vì Redis pub/sub —
                                        đơn giản hơn, đủ "real-time" cho job chạy hàng chục giây-vài phút;
                                        cân nhắc đổi sang Redis pub/sub ở Phase sau nếu polling gây tải DB.)
+GET  /projects                     -> list[ProjectRead], order theo id
+                                       (bổ sung sau khi có FE — cần thiết cho ProjectsPage list)
+GET  /projects/{id}/episodes       -> list[EpisodeRead] (404 nếu project không tồn tại)
+                                       (bổ sung sau khi có FE — cần thiết cho ProjectDetailPage list)
 ```
+`EpisodeRead` mở rộng thêm field `jobs: list[JobRead]` (serialize `Episode.jobs` relationship có sẵn, không thêm
+cột DB) — để FE biết trạng thái job download của episode kể cả sau khi reload trang, không chỉ dựa vào
+`job_id` trả về lúc tạo episode trong session hiện tại.
+
+## Frontend
+
+> Xem [`docs/frontend-conventions.md`](./frontend-conventions.md) trước — quy ước UI/API-client/testing dùng
+> chung cho mọi Phase. Mục này chỉ mô tả phần riêng của Phase 1.
+
+### Cấu trúc file
+
+```
+frontend/src/
+  api/
+    client.ts          # apiFetch<T>(), API_BASE_URL/WS_BASE_URL
+    projects.ts         # Project, listProjects(), createProject()
+    episodes.ts          # Episode/Job/AssetFile types, listEpisodes(projectId), createEpisode(projectId, payload)
+    jobs.ts                # retryJob(jobId)
+  components/
+    JobProgress.tsx       # component tái dùng dùng chung mọi Phase — xem frontend-conventions.md mục 4
+  pages/
+    ProjectsPage.tsx        # list project + form tạo project mới
+    ProjectDetailPage.tsx     # list episode + form paste URL tạo episode + trạng thái từng episode
+  test/
+    renderWithProviders.tsx    # helper QueryClientProvider dùng chung
+  App.tsx / main.tsx              # điều hướng state-based ProjectsPage <-> ProjectDetailPage, QueryClientProvider
+```
+
+### Hành vi chính
+
+- `ProjectsPage`: `useQuery` gọi `listProjects()`; form tên + series_name gọi `createProject()` qua
+  `useMutation`, invalidate `['projects']` khi thành công; click 1 hàng trong bảng → `onSelectProject(id)`.
+- `ProjectDetailPage`: `useQuery` gọi `listEpisodes(projectId)`, `refetchInterval` (hàm) = 2000ms khi còn
+  episode có job `pending`/`running`/`retrying`, `false` khi không còn (tránh poll vô hạn); form dán URL gọi
+  `createEpisode()`; mỗi episode lấy job có `id` lớn nhất từ `episode.jobs` làm "job hiện tại" —
+  `pending`/`running`/`retrying` → render `<JobProgress jobId={...} onTerminal={...} />` (khi terminal thì
+  invalidate query episodes để lấy `asset_files` mới); `failed` → hiện `error_message` + nút "Retry" gọi
+  `retryJob()`; ngoài ra (`ready`) → liệt kê `asset_files`.
+- `JobProgress`: xem `docs/frontend-conventions.md` mục 4 — định nghĩa/hành vi dùng chung, Phase 1 là nơi
+  component này được tạo lần đầu.
 
 ## Test cần viết
 
@@ -382,6 +426,17 @@ WS   /ws/jobs/{id}                 -> loop: query Job mỗi 1s (asyncio.sleep(1)
 - `pytest.skip(...)` nếu binary tương ứng không có trên máy (dùng `shutil.which("BBDown") is None` để skip có lý do rõ ràng thay vì fail).
 - **Lưu ý**: verify đúng nghĩa "thứ tự fallback" với network thật rất khó làm deterministic (không ép được adapter đầu fail một cách tin cậy) — coverage chính cho logic fallback nằm ở `test_download_service_fallback.py` (mock). Smoke test ở đây chỉ xác nhận từng adapter *hoạt động độc lập* với dịch vụ thật.
 
+**`backend/tests/unit/test_projects_api.py`, `test_episodes_api.py`** (dùng fixture `client` mới trong `conftest.py`)
+- `GET /projects` rỗng → `[]`; có data → list đúng thứ tự `id`.
+- `GET /projects/{id}/episodes` rỗng/có data đúng; project không tồn tại → 404.
+
+**Frontend (`frontend/src/**/*.test.ts(x)`)**
+- `api/client.test.ts`, `api/projects.test.ts`, `api/episodes.test.ts`, `api/jobs.test.ts` — mock `fetch`, assert đúng URL/method/body, `ApiError` khi response lỗi.
+- `components/JobProgress.test.tsx` — mock `WebSocket`: mở đúng URL, render progress/status/error từ message, gọi `onTerminal` khi status terminal, đóng socket khi unmount.
+- `pages/ProjectsPage.test.tsx` — render list, submit form tạo project, hiển thị lỗi khi API fail.
+- `pages/ProjectDetailPage.test.tsx` — render `JobProgress` cho job đang chạy (mock component), nút Retry cho job failed, danh sách asset_files cho job success, submit form tạo episode.
+- `App.test.tsx` — render `ProjectsPage` mặc định.
+
 ## Lệnh verify khi xong
 
 ```bash
@@ -389,8 +444,13 @@ cd backend
 ./.venv/Scripts/python.exe -m pytest -v                 # toàn bộ unit test phải pass
 ./.venv/Scripts/python.exe -m pytest -v -m smoke         # chạy riêng, cần BBDown/ffmpeg cài sẵn + mạng
 ./.venv/Scripts/python.exe -m alembic revision --autogenerate -m "no-op check"  # phải báo "no changes detected" (models Phase 1 không thêm bảng mới)
+cd frontend
+npm test -- --run       # toàn bộ vitest FE phải pass
+npm run build             # build production, TypeScript strict phải sạch
 ```
 Test WebSocket thủ công: chạy `uvicorn app.main:app --reload`, tạo project+episode qua `curl -X POST`, dùng `wscat -c ws://127.0.0.1:8000/ws/jobs/{job_id}` (hoặc script Python `websockets` client) quan sát `progress_percent` tăng dần tới 100 hoặc `status: failed`.
+
+Verify thủ công UI end-to-end: `docker compose up -d redis`, start `uvicorn app.main:app`, start Celery worker (`--pool=solo` trên Windows), `cd frontend && npm run dev` → mở `http://localhost:5173` → tạo project → vào detail → dán URL → thấy tiến độ % tăng dần real-time qua `JobProgress` → thấy kết quả asset file hoặc lỗi rõ ràng + nút Retry hoạt động.
 
 ## Definition of Done
 
@@ -399,7 +459,10 @@ Test WebSocket thủ công: chạy `uvicorn app.main:app --reload`, tạo projec
 - [ ] Smoke test chạy thật với 1 video Douyin công khai — **KHÔNG đạt được, xem "Vấn đề tồn đọng"** (giới hạn hệ thống của Douyin anti-bot, không phải lỗi code).
 - [x] `Job.error_message` luôn có nội dung rõ ràng khi tất cả adapter fail (verify bằng cách tạm sửa URL Bilibili thành domain sai để test thủ công qua API thật).
 - [x] Cookie file (nếu có) không xuất hiện trong bất kỳ log nào (`grep -ri cookie` trên log output khi chạy download thật).
-- [x] `CHANGELOG.md` cập nhật mục Phase 1, `docs/README.md` tick trạng thái.
+- [x] Backend: `GET /projects`, `GET /projects/{id}/episodes`, CORS, `EpisodeRead.jobs` — test pass thật (26 passed).
+- [x] Frontend: `npm test -- --run` pass thật (21 tests / 8 files), `npm run build` sạch (TypeScript strict, production bundle).
+- [x] Verify E2E qua HTTP/WS thật (không phải browser click-through — không có browser automation tool trong session này, xem "Nhật ký" 2026-08-13): CORS preflight + response headers đúng origin `http://localhost:5173`, tạo project/episode qua API thật, theo dõi job qua WS tới trạng thái `failed` với `error_message` rõ ràng, `POST /jobs/{id}/retry` chuyển job về `pending`→`running` đúng thiết kế, `GET /projects/{id}/episodes` trả đúng field `jobs` mà `ProjectDetailPage` cần.
+- [x] `CHANGELOG.md` cập nhật mục Phase 1 (BE + FE), `docs/README.md` tick trạng thái.
 
 ## Nhật ký triển khai thực tế
 
@@ -418,6 +481,13 @@ _(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã 
 - **2026-08-13** — Test WebSocket thật: `websockets` client Python connect `ws://127.0.0.1:8123/ws/jobs/1` (job đã success), nhận đúng 1 message `{"status":"success","progress_percent":100.0,"error_message":null}` rồi socket đóng — đúng thiết kế "đóng khi status terminal".
 - **2026-08-13** — Test `Job.error_message` khi tất cả adapter fail: tạo episode với `BV1000000000` (không tồn tại) qua API thật. Kết quả `job.error_message` = `"BBDown: binary not found on PATH: ...; yt-dlp: ERROR: 1000000000: An extractor error has occurred. (caused by KeyError('bvid')); ..."` — có nội dung rõ ràng từ cả 2 adapter, `episode.status` chuyển `failed` đúng thiết kế.
 - **2026-08-13** — `grep -i cookie` trên log uvicorn + celery worker sau toàn bộ smoke/manual test: chỉ có đúng 1 dòng `cookie file found: False` — không có nội dung cookie thật bị leak, đúng yêu cầu bảo mật.
+- **2026-08-13** — Người dùng yêu cầu bổ sung FE cho Phase 1 (plan gốc thiếu hoàn toàn phần frontend dù mục tiêu yêu cầu "tiến độ % hiển thị real-time") + áp dụng chính sách BE+FE mới cho mọi Phase kể từ đây. Backend bổ sung: `GET /projects`, `GET /projects/{id}/episodes`, `EpisodeRead.jobs`, CORS (`app/core/config.py` thêm `cors_allowed_origins`, `app/main.py` thêm `CORSMiddleware`), fixture `client` trong `conftest.py`. Chạy `pytest -v`: **26 passed** (thêm `test_projects_api.py`, `test_episodes_api.py`).
+- **2026-08-13** — Quyết định UI design system qua `AskUserQuestion` với người dùng: **shadcn/ui + Tailwind v4** (style `new-york`, base color `neutral`) + hướng visual **"Neutral/minimal SaaS dashboard"** với 1 màu accent indigo (`--primary`/`--ring` trong `index.css`). Ghi thành quy tắc dùng chung tại `docs/frontend-conventions.md`, áp dụng từ Phase 1 trở đi.
+- **2026-08-13** — Cài `shadcn` CLI (pin v3.8.5) + Tailwind v4, thêm component `button`, `input`, `label`, `card`, `table`, `badge`, `alert`, `skeleton`, `progress` qua `npx shadcn add`. Cài `@tanstack/react-query@5.101.4`. Viết `api/client.ts`, `api/projects.ts`, `api/episodes.ts`, `api/jobs.ts` + test (mock `fetch`).
+- **2026-08-13** — Viết `components/JobProgress.tsx` (component tái dùng — nhận `jobId`, mở `WS /ws/jobs/{id}`, hiển thị `Progress`+`Badge`, gọi `onTerminal` khi status terminal) + `JobProgress.test.tsx` (mock `WebSocket`). Lần chạy đầu 2/5 test fail vì state update từ `socket.onmessage` gọi ngoài `act()` không kịp flush trước assertion — sửa bằng cách bọc `act(() => { socket.emit(...) })`. Sau fix: pass hết.
+- **2026-08-13** — Viết `pages/ProjectsPage.tsx`, `pages/ProjectDetailPage.tsx` + test, `test/renderWithProviders.tsx`, wire lại `App.tsx`/`main.tsx`/`App.test.tsx`. Phát hiện 2 lỗi nhỏ khi viết test/build: (1) `useMutation({mutationFn: bareApiFn})` — TanStack Query v5 gọi hàm với thêm 1 tham số context, phải assert `spy.mock.calls[0][0]` thay vì `toHaveBeenCalledWith`; (2) TypeScript strict báo `TS18048 possibly undefined` cho `query.data` dù đã qua nhánh loading/error trong ternary — sửa bằng `(query.data ?? []).map(...)`. Cả 2 đã ghi vào `docs/frontend-conventions.md` mục 6/7 để không lặp lại ở Phase sau.
+- **2026-08-13** — Chạy `npm test -- --run`: **21 passed (8 test files)**. Chạy `npm run build`: production build sạch, không lỗi TypeScript (276.44 kB JS / 33.56 kB CSS gzip).
+- **2026-08-13** — Verify E2E: `docker compose up -d redis` (đã chạy sẵn), `alembic upgrade head` (no-op, không có bảng mới), start `uvicorn` (`GET /health` → `{"status":"ok"}`), start Celery worker `--pool=solo` (log xác nhận `Connected to redis://localhost:6379/0`, `celery@... ready`, task `download_episode_task` đã đăng ký), start Vite dev server (đã có sẵn 1 instance chạy ở port 5173 từ trước, dùng lại; dọn instance dư ở 5174). **Không có browser automation tool trong session này** — thay vào đó verify bằng cách gọi trực tiếp đúng HTTP/WS request mà FE thực hiện: (1) `OPTIONS /projects` với `Origin: http://localhost:5173` → CORS preflight trả `access-control-allow-origin: http://localhost:5173` đúng; (2) `POST /projects` (có `Origin` header) → tạo thành công, response cũng có CORS header; (3) `GET /projects` → list đúng; (4) `POST /projects/2/episodes` với URL Bilibili không tồn tại (test case fail theo plan) → `{episode_id: 3, job_id: 3}`; (5) connect `WS /ws/jobs/3` bằng script Python `websockets` → nhận đúng 1 message `{"status":"failed","progress_percent":0.0,"error_message":"BBDown: binary not found on PATH...; yt-dlp: ERROR: ... 404 Not Found..."}` — đúng format `JobProgress` component cần; (6) `POST /jobs/3/retry` → job chuyển `pending`→`running` đúng thiết kế; (7) `GET /projects/2/episodes` → xác nhận field `jobs` trong response khớp chính xác kiểu `Episode`/`Job` mà `ProjectDetailPage.tsx`/`latestJobOf()` tiêu thụ (`{id, project_id, ..., status: "failed", jobs: [{id: 3, status: "failed", ...}]}`).
 
 ## Vấn đề tồn đọng / Sai khác so với plan
 
@@ -428,3 +498,4 @@ _(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả đị
 - Bug đã sửa trong Phase này (không phải tồn đọng, ghi lại để tránh tái diễn): `celery_app.py` thiếu `include=["app.tasks.download_tasks"]` khiến worker không đăng ký task — nếu sau này thêm task mới trong `app/tasks/` mà không thấy chạy, kiểm tra `[tasks]` list khi worker khởi động trước.
 - **Đề xuất cho Phase sau**: WebSocket hiện poll DB mỗi 1s (MVP, đã ghi trong plan) — nếu về sau có nhiều job đồng thời, cân nhắc chuyển sang Redis pub/sub để giảm tải DB. Không làm ở Phase 1 vì ngoài phạm vi.
 - **2026-08-13** — Người dùng xác nhận: chấp nhận đóng Phase 1 với tồn đọng Douyin smoke test ở trên, sẽ bổ sung cookie thật (`data/cookies/douyin.txt`) để verify lại sau, không chặn tiến độ các Phase kế tiếp.
+- **⚠️ GIẢ ĐỊNH — Verify E2E frontend không qua browser thật**: session này không có browser automation tool khả dụng, nên bước "verify thủ công UI" trong Definition of Done được thay bằng gọi trực tiếp đúng HTTP/WS request mà FE thực hiện (xem "Nhật ký" 2026-08-13, mục Verify E2E) — xác nhận khớp 100% giữa response BE thật và kiểu dữ liệu/behavior FE code kỳ vọng (CORS header, JSON shape, WS message format, trạng thái job qua retry). Đây không phải click-through UI thật trên trình duyệt. Nếu người dùng muốn xác nhận thêm bằng mắt qua UI thật, cần tự mở `http://localhost:5173` kiểm tra hoặc yêu cầu verify lại ở session có browser tool.

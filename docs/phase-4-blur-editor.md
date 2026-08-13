@@ -192,6 +192,8 @@ GET    /episodes/{id}/frame?timestamp=1.5      -> image/jpeg (dùng frame_extrac
 
 ### 6. Frontend — `BlurCanvas.tsx` (tóm tắt hành vi, không phải full code)
 
+> Xem `docs/frontend-conventions.md` trước — quy ước UI/API-client/testing dùng chung cho mọi Phase (component `JobProgress` tái dùng ở dòng "Render" bên dưới được định nghĩa tại đó).
+
 - Load `GET /episodes/{id}/frame?timestamp={currentTime}` làm ảnh nền fabric.Canvas (`fabric.Image.fromURL`).
 - Mỗi `BlurRegion` (state cục bộ) render 1 `fabric.Rect` có thể kéo/resize (`hasControls`), `on:modified` cập nhật `{x, y, w: width*scaleX, h: height*scaleY}` vào keyframe đang chọn ở `Timeline`.
 - `Timeline.tsx`: thanh scrub theo `duration` video (lấy từ `AssetFile.metadata_json.duration_seconds`), nút "Thêm keyframe tại đây" ghi vị trí rectangle hiện tại vào mảng keyframes của region đang chọn.

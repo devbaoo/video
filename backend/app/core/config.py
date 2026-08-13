@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     douyin_downloader_script_path: str | None = None
     douyin_tiktok_api_base_url: str = "http://localhost:8001"
     min_download_resolution_height: int = 720
+    cors_allowed_origins: list[str] = ["http://localhost:5173"]
 
 
 @lru_cache

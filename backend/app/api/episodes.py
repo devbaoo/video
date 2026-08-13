@@ -55,3 +55,11 @@ def get_episode(episode_id: int, db: Session = Depends(get_db)) -> Episode:
     if episode is None:
         raise HTTPException(status_code=404, detail="episode not found")
     return episode
+
+
+@router.get("/projects/{project_id}/episodes", response_model=list[EpisodeRead])
+def list_episodes(project_id: int, db: Session = Depends(get_db)) -> list[Episode]:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    return db.query(Episode).filter(Episode.project_id == project_id).order_by(Episode.id).all()

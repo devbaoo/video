@@ -188,6 +188,15 @@ POST /episodes/{id}/export   ExportConfig  -> tạo Job(job_type=EXPORT), enqueu
 GET  /episodes/{id}/export-result           -> {final_video_path, title, description, thumbnail_prompt}
 ```
 
+## Frontend
+
+> Xem `docs/frontend-conventions.md` trước — quy ước UI/API-client/testing dùng chung cho mọi Phase. Mục này chỉ mô tả phần riêng của Phase 7.
+
+- **`frontend/src/api/export.ts`** — type `ExportConfig` khớp Pydantic model backend (`video_codec`, `video_bitrate`, `audio_bitrate`, `resolution`, `background_mode`, `genre`, `series_context`) và `ExportResult` (`{final_video_path, title, description, thumbnail_prompt}`); hàm `exportEpisode(episodeId, config)` (POST `.../export` → `{job_id}`), `getExportResult(episodeId)` (GET `.../export-result`).
+- Form `ExportConfig`: input cho từng field trên (codec/bitrate = select hoặc text, resolution = select preset, background_mode/genre/series_context = text/textarea).
+- Sau khi export xong (`JobProgress` terminal): hiển thị `title`/`description`/`thumbnail_prompt` generate được, cho phép edit trước khi lưu (input/textarea, chưa cần API lưu riêng nếu backend chưa có endpoint update — chỉ hiển thị + cho sửa tại chỗ theo đúng phạm vi API đã plan).
+- Nút "Export" gọi `exportEpisode`, theo dõi qua `JobProgress` (tái dùng) — khi terminal, gọi `getExportResult` hiển thị kết quả + link tải video final (`<a href={final_video_path} download>`).
+
 ## Test cần viết
 
 **`tests/unit/test_exporter_asset_selection.py`**
@@ -216,6 +225,9 @@ GET  /episodes/{id}/export-result           -> {final_video_path, title, descrip
 cd backend
 ./.venv/Scripts/python.exe -m pytest -v
 ./.venv/Scripts/python.exe -m pytest -v -m smoke
+cd ../frontend
+npm test -- --run       # toàn bộ vitest FE phải pass
+npm run build             # build production, TypeScript strict phải sạch
 ```
 
 ## Definition of Done
@@ -223,6 +235,7 @@ cd backend
 - [ ] Unit test asset selection + content generator + template reuse pass.
 - [ ] E2E smoke test render thật pass, file cuối có đủ video+audio.
 - [ ] Test tay tạo 2 "tập" cùng series qua API thật → xác nhận thumbnail prompt tập 2 giữ đúng style tập 1, chỉ đổi số tập.
+- [ ] Frontend: `npm test -- --run` + `npm run build` pass thật; form `ExportConfig` hoạt động, nút Export theo dõi qua `JobProgress`, hiển thị title/description/link tải video final khi xong.
 - [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
 
 ## Nhật ký triển khai thực tế

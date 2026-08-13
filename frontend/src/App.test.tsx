@@ -1,13 +1,19 @@
-import { describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { screen } from '@testing-library/react'
+import { renderWithProviders } from '@/test/renderWithProviders'
 import App from './App'
+import * as projectsApi from '@/api/projects'
 
 describe('App', () => {
-  it('renders the app title', () => {
-    render(<App />)
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
 
-    expect(
-      screen.getByRole('heading', { name: /video localization app/i }),
-    ).toBeInTheDocument()
+  it('renders the projects page by default', async () => {
+    vi.spyOn(projectsApi, 'listProjects').mockResolvedValue([])
+
+    renderWithProviders(<App />)
+
+    expect(await screen.findByRole('heading', { name: /projects/i })).toBeInTheDocument()
   })
 })

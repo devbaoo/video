@@ -34,6 +34,7 @@ Luôn chạy thật lệnh test/verify ghi trong phase doc (`pytest`, `npm test`
 
 ### 5. Checklist khi hoàn thành 1 Phase
 
+- [ ] **Cả backend lẫn frontend tương ứng của Phase đã implement + test pass thật** — một Phase có phần UI người dùng thấy được (theo `PLAN.md`/phase doc) không được tính là Done nếu chỉ có backend. Quy ước frontend dùng chung: `docs/frontend-conventions.md`.
 - [ ] Toàn bộ mục "Definition of Done" trong `docs/phase-N-*.md` đã tick, có bằng chứng thật (log lệnh chạy, không phải suy đoán).
 - [ ] "Nhật ký triển khai thực tế" + "Vấn đề tồn đọng" đã cập nhật đầy đủ cho Phase đó.
 - [ ] `CHANGELOG.md` thêm mục cho Phase.
