@@ -26,7 +26,7 @@ Thư mục này chứa plan implementation **chi tiết, tự đầy đủ ngữ
 | 0 — Setup & Kiến trúc | [`phase-0-setup.md`](./phase-0-setup.md) | ✅ Done |
 | 1 — Download video | [`phase-1-download.md`](./phase-1-download.md) | ✅ Done (Douyin smoke test còn tồn đọng — cần cookie thật, xem "Vấn đề tồn đọng") |
 | 2 — Speech-to-Text | [`phase-2-stt.md`](./phase-2-stt.md) | ✅ Done (smoke test WER còn tồn đọng — cần fixture audio thật, xem "Vấn đề tồn đọng") |
-| 3 — Dịch SRT | [`phase-3-translation.md`](./phase-3-translation.md) | ⬜ Chưa bắt đầu |
+| 3 — Dịch SRT | [`phase-3-translation.md`](./phase-3-translation.md) | ✅ Done (smoke test dịch thật đã verify PASS qua gateway thật của user) |
 | 4 — Blur editor | [`phase-4-blur-editor.md`](./phase-4-blur-editor.md) | ⬜ Chưa bắt đầu |
 | 5 — Burn Vietsub | [`phase-5-subtitle-burn.md`](./phase-5-subtitle-burn.md) | ⬜ Chưa bắt đầu |
 | 6 — TTS + đồng bộ | [`phase-6-tts-sync.md`](./phase-6-tts-sync.md) | ⬜ Chưa bắt đầu |

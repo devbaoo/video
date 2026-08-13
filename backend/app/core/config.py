@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     whisper_cpp_model_path: str | None = None
     wer_threshold: float = 0.15
 
+    translation_batch_size: int = 10
+    translation_context_size: int = 2
+    translation_max_retries: int = 1
+
 
 @lru_cache
 def get_settings() -> Settings:

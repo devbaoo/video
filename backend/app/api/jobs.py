@@ -10,8 +10,12 @@ from app.tasks.transcribe_tasks import transcribe_episode_task
 
 router = APIRouter()
 
-# Map job_type -> Celery task dùng cho retry. Các JobType khác (translate/...) sẽ được
-# thêm vào map này khi task tương ứng được implement ở Phase sau.
+# Map job_type -> Celery task dùng cho retry generic qua POST /jobs/{id}/retry. Chỉ áp dụng cho
+# job type mà task chỉ cần (episode_id, job_id) để tự chạy lại từ đầu. TRANSLATE (Phase 3) KHÔNG
+# nằm trong map này vì translate_subtitle_task cần thêm source_track_id/tone/model/target_language
+# không tái tạo được chỉ từ episode_id+job_id (Job không lưu tham số riêng theo job_type) — job
+# translate fail thì user bấm lại nút "Dịch" (POST /subtitles/{track_id}/translate) với cùng tham
+# số, TranslationCache đã lưu các dòng dịch trước đó nên chỉ dịch phần còn thiếu (idempotent).
 JOB_TYPE_TASKS = {
     JobType.DOWNLOAD: download_episode_task,
     JobType.TRANSCRIBE: transcribe_episode_task,

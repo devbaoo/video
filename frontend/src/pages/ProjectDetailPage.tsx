@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createEpisode, listEpisodes, type Episode, type Job } from '@/api/episodes'
 import { retryJob } from '@/api/jobs'
-import { importSubtitle, listSubtitles, transcribeEpisode } from '@/api/subtitles'
+import { importSubtitle, listSubtitles, transcribeEpisode, type SubtitleLine } from '@/api/subtitles'
+import { translateTrack, updateSubtitleLine } from '@/api/translations'
 import { JobProgress } from '@/components/JobProgress'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,8 +13,16 @@ import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 const ACTIVE_JOB_STATUSES: Job['status'][] = ['pending', 'running', 'retrying']
+
+const TONE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'neutral', label: 'Neutral' },
+  { value: 'romance', label: 'Romance' },
+  { value: 'comedy', label: 'Comedy' },
+  { value: 'action', label: 'Action' },
+]
 
 function latestJobOf(episode: Episode): Job | null {
   if (episode.jobs.length === 0) return null
@@ -32,6 +41,38 @@ function formatTimestamp(seconds: number): string {
   return `${minutes}:${rest}`
 }
 
+interface EditableLineRowProps {
+  line: SubtitleLine
+  onSave: (text: string) => void
+}
+
+function EditableLineRow({ line, onSave }: EditableLineRowProps) {
+  const [text, setText] = useState(line.text)
+
+  function handleBlur() {
+    if (text !== line.text) onSave(text)
+  }
+
+  return (
+    <TableRow>
+      <TableCell>{line.index}</TableCell>
+      <TableCell>
+        {formatTimestamp(line.start_seconds)} - {formatTimestamp(line.end_seconds)}
+      </TableCell>
+      <TableCell>
+        <Input
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onBlur={handleBlur}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur()
+          }}
+        />
+      </TableCell>
+    </TableRow>
+  )
+}
+
 interface SubtitleSectionProps {
   episode: Episode
   onRetryJob: (jobId: number) => void
@@ -42,6 +83,8 @@ interface SubtitleSectionProps {
 function SubtitleSection({ episode, onRetryJob, retryPending, onJobTerminal }: SubtitleSectionProps) {
   const queryClient = useQueryClient()
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [tone, setTone] = useState('neutral')
+  const [model, setModel] = useState('openai/gpt-4o-mini')
 
   const subtitlesQuery = useQuery({
     queryKey: ['subtitles', episode.id],
@@ -52,6 +95,22 @@ function SubtitleSection({ episode, onRetryJob, retryPending, onJobTerminal }: S
     mutationFn: () => transcribeEpisode(episode.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['episodes', episode.project_id] })
+    },
+  })
+
+  const translateMutation = useMutation({
+    mutationFn: (sourceTrackId: number) =>
+      translateTrack(sourceTrackId, { tone, model, target_language: 'vi' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['episodes', episode.project_id] })
+    },
+  })
+
+  const updateLineMutation = useMutation({
+    mutationFn: ({ trackId, index, text }: { trackId: number; index: number; text: string }) =>
+      updateSubtitleLine(trackId, index, text),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['subtitles', episode.id] })
     },
   })
 
@@ -74,7 +133,14 @@ function SubtitleSection({ episode, onRetryJob, retryPending, onJobTerminal }: S
     onJobTerminal()
   }
 
+  function handleTranslateTerminal() {
+    queryClient.invalidateQueries({ queryKey: ['subtitles', episode.id] })
+    onJobTerminal()
+  }
+
   const latestTranscribeJob = latestJobOfType(episode, 'transcribe')
+  const latestTranslateJob = latestJobOfType(episode, 'translate')
+  const sourceZhTrack = (subtitlesQuery.data ?? []).find((track) => track.language === 'zh')
 
   return (
     <div className="flex flex-col gap-3 border-t pt-3">
@@ -137,6 +203,64 @@ function SubtitleSection({ episode, onRetryJob, retryPending, onJobTerminal }: S
         </Alert>
       ) : null}
 
+      {sourceZhTrack ? (
+        <div className="flex flex-col gap-2 border-t pt-3">
+          <h4 className="text-sm font-medium">Translate to Vietnamese</h4>
+          {latestTranslateJob && ACTIVE_JOB_STATUSES.includes(latestTranslateJob.status) ? (
+            <JobProgress jobId={latestTranslateJob.id} onTerminal={handleTranslateTerminal} />
+          ) : (
+            <>
+              {latestTranslateJob?.status === 'failed' ? (
+                <Alert variant="destructive">
+                  <AlertTitle>Translate failed</AlertTitle>
+                  <AlertDescription>{latestTranslateJob.error_message ?? 'Unknown error'}</AlertDescription>
+                </Alert>
+              ) : null}
+              <div className="flex items-end gap-2">
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={`tone-${episode.id}`}>Tone</Label>
+                  <Select value={tone} onValueChange={setTone}>
+                    <SelectTrigger id={`tone-${episode.id}`} className="w-40">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TONE_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={`model-${episode.id}`}>Model</Label>
+                  <Input
+                    id={`model-${episode.id}`}
+                    value={model}
+                    onChange={(event) => setModel(event.target.value)}
+                    className="w-56"
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={translateMutation.isPending || !model.trim()}
+                  onClick={() => translateMutation.mutate(sourceZhTrack.id)}
+                >
+                  {translateMutation.isPending ? 'Starting...' : 'Translate'}
+                </Button>
+              </div>
+              {translateMutation.isError ? (
+                <Alert variant="destructive">
+                  <AlertTitle>Could not start translate</AlertTitle>
+                  <AlertDescription>{(translateMutation.error as Error).message}</AlertDescription>
+                </Alert>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
+
       {(subtitlesQuery.data ?? []).map((track) => (
         <div key={track.id} className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
@@ -152,15 +276,23 @@ function SubtitleSection({ episode, onRetryJob, retryPending, onJobTerminal }: S
               </TableRow>
             </TableHeader>
             <TableBody>
-              {track.lines.map((line) => (
-                <TableRow key={line.index}>
-                  <TableCell>{line.index}</TableCell>
-                  <TableCell>
-                    {formatTimestamp(line.start_seconds)} - {formatTimestamp(line.end_seconds)}
-                  </TableCell>
-                  <TableCell className="whitespace-normal">{line.text}</TableCell>
-                </TableRow>
-              ))}
+              {track.lines.map((line) =>
+                track.source === 'translated' ? (
+                  <EditableLineRow
+                    key={`${line.index}-${line.text}`}
+                    line={line}
+                    onSave={(text) => updateLineMutation.mutate({ trackId: track.id, index: line.index, text })}
+                  />
+                ) : (
+                  <TableRow key={line.index}>
+                    <TableCell>{line.index}</TableCell>
+                    <TableCell>
+                      {formatTimestamp(line.start_seconds)} - {formatTimestamp(line.end_seconds)}
+                    </TableCell>
+                    <TableCell className="whitespace-normal">{line.text}</TableCell>
+                  </TableRow>
+                ),
+              )}
             </TableBody>
           </Table>
         </div>

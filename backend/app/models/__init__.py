@@ -5,6 +5,7 @@ from app.models.job import Job
 from app.models.project import Project
 from app.models.subtitle_track import SubtitleTrack
 from app.models.thumbnail_template import ThumbnailTemplate
+from app.models.translation_cache import TranslationCache
 
 __all__ = [
     "AssetFile",
@@ -14,4 +15,5 @@ __all__ = [
     "Project",
     "SubtitleTrack",
     "ThumbnailTemplate",
+    "TranslationCache",
 ]

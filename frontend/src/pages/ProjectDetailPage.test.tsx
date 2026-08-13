@@ -6,6 +6,7 @@ import { ProjectDetailPage } from './ProjectDetailPage'
 import * as episodesApi from '@/api/episodes'
 import * as jobsApi from '@/api/jobs'
 import * as subtitlesApi from '@/api/subtitles'
+import * as translationsApi from '@/api/translations'
 
 vi.mock('@/components/JobProgress', () => ({
   JobProgress: ({ jobId }: { jobId: number }) => <div data-testid="job-progress">job {jobId}</div>,
@@ -222,6 +223,139 @@ describe('ProjectDetailPage', () => {
     renderWithProviders(<ProjectDetailPage projectId={5} onBack={vi.fn()} />)
 
     expect(await screen.findByText('你好')).toBeInTheDocument()
+  })
+
+  it('starts a translate job for a zh subtitle track', async () => {
+    vi.spyOn(episodesApi, 'listEpisodes').mockResolvedValue([
+      {
+        id: 1,
+        project_id: 5,
+        episode_number: 1,
+        source_url: 'https://bilibili.com/x',
+        source_platform: 'bilibili',
+        status: 'ready',
+        asset_files: [{ id: 1, asset_type: 'raw_video', file_path: '/data/raw.mp4', metadata_json: null }],
+        jobs: [{ id: 10, job_type: 'download', status: 'success', progress_percent: 100, error_message: null }],
+      },
+    ])
+    vi.spyOn(subtitlesApi, 'listSubtitles').mockResolvedValue([
+      {
+        id: 1,
+        episode_id: 1,
+        language: 'zh',
+        source: 'asr',
+        file_path: '/data/sub_zh.srt',
+        created_at: '2026-08-13T00:00:00Z',
+        lines: [{ index: 1, start_seconds: 0, end_seconds: 1.5, text: '你好' }],
+      },
+    ])
+    const translateSpy = vi.spyOn(translationsApi, 'translateTrack').mockResolvedValue({ job_id: 99 })
+    const user = userEvent.setup()
+
+    renderWithProviders(<ProjectDetailPage projectId={5} onBack={vi.fn()} />)
+
+    await user.click(await screen.findByRole('button', { name: /^translate$/i }))
+
+    await waitFor(() => {
+      expect(translateSpy).toHaveBeenCalledWith(1, {
+        tone: 'neutral',
+        model: 'openai/gpt-4o-mini',
+        target_language: 'vi',
+      })
+    })
+  })
+
+  it('shows an error alert and lets the user resubmit a failed translate job', async () => {
+    vi.spyOn(episodesApi, 'listEpisodes').mockResolvedValue([
+      {
+        id: 1,
+        project_id: 5,
+        episode_number: 1,
+        source_url: 'https://bilibili.com/x',
+        source_platform: 'bilibili',
+        status: 'ready',
+        asset_files: [{ id: 1, asset_type: 'raw_video', file_path: '/data/raw.mp4', metadata_json: null }],
+        jobs: [
+          { id: 10, job_type: 'download', status: 'success', progress_percent: 100, error_message: null },
+          {
+            id: 12,
+            job_type: 'translate',
+            status: 'failed',
+            progress_percent: 0,
+            error_message: 'LLM trả JSON không hợp lệ',
+          },
+        ],
+      },
+    ])
+    vi.spyOn(subtitlesApi, 'listSubtitles').mockResolvedValue([
+      {
+        id: 1,
+        episode_id: 1,
+        language: 'zh',
+        source: 'asr',
+        file_path: '/data/sub_zh.srt',
+        created_at: '2026-08-13T00:00:00Z',
+        lines: [{ index: 1, start_seconds: 0, end_seconds: 1.5, text: '你好' }],
+      },
+    ])
+
+    renderWithProviders(<ProjectDetailPage projectId={5} onBack={vi.fn()} />)
+
+    expect(await screen.findByText('LLM trả JSON không hợp lệ')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^translate$/i })).toBeInTheDocument()
+  })
+
+  it('edits a translated line inline and saves it via PATCH', async () => {
+    vi.spyOn(episodesApi, 'listEpisodes').mockResolvedValue([
+      {
+        id: 1,
+        project_id: 5,
+        episode_number: 1,
+        source_url: 'https://bilibili.com/x',
+        source_platform: 'bilibili',
+        status: 'ready',
+        asset_files: [{ id: 1, asset_type: 'raw_video', file_path: '/data/raw.mp4', metadata_json: null }],
+        jobs: [{ id: 10, job_type: 'download', status: 'success', progress_percent: 100, error_message: null }],
+      },
+    ])
+    vi.spyOn(subtitlesApi, 'listSubtitles').mockResolvedValue([
+      {
+        id: 1,
+        episode_id: 1,
+        language: 'zh',
+        source: 'asr',
+        file_path: '/data/sub_zh.srt',
+        created_at: '2026-08-13T00:00:00Z',
+        lines: [{ index: 1, start_seconds: 0, end_seconds: 1.5, text: '你好' }],
+      },
+      {
+        id: 2,
+        episode_id: 1,
+        language: 'vi',
+        source: 'translated',
+        file_path: '/data/sub_vi.srt',
+        created_at: '2026-08-13T00:00:00Z',
+        lines: [{ index: 1, start_seconds: 0, end_seconds: 1.5, text: 'Xin chào' }],
+      },
+    ])
+    const updateSpy = vi.spyOn(translationsApi, 'updateSubtitleLine').mockResolvedValue({
+      index: 1,
+      start_seconds: 0,
+      end_seconds: 1.5,
+      text: 'Chào bạn',
+    })
+    const user = userEvent.setup()
+
+    renderWithProviders(<ProjectDetailPage projectId={5} onBack={vi.fn()} />)
+
+    const lineInput = await screen.findByDisplayValue('Xin chào')
+    await user.clear(lineInput)
+    await user.type(lineInput, 'Chào bạn')
+    await user.tab()
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(2, 1, 'Chào bạn')
+    })
   })
 
   it('submits the create-episode form', async () => {

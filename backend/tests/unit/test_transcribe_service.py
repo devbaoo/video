@@ -78,6 +78,7 @@ def test_transcribe_episode_falls_back_to_cpu_on_cuda_error(db_session, monkeypa
     monkeypatch.setattr(transcribe_service, "get_episode_dir", lambda episode_id: tmp_path)
     monkeypatch.setattr(transcribe_service, "extract_audio", lambda video_path, dest: dest)
     monkeypatch.setattr(transcribe_service, "detect_device", lambda: ("cuda", "float16"))
+    monkeypatch.setattr(transcribe_service, "_pick_transcriber", lambda: FasterWhisperTranscriber())
 
     mock_transcribe = MagicMock(
         side_effect=[
@@ -103,6 +104,7 @@ def test_transcribe_episode_fails_when_both_gpu_and_cpu_fail(db_session, monkeyp
     monkeypatch.setattr(transcribe_service, "get_episode_dir", lambda episode_id: tmp_path)
     monkeypatch.setattr(transcribe_service, "extract_audio", lambda video_path, dest: dest)
     monkeypatch.setattr(transcribe_service, "detect_device", lambda: ("cuda", "float16"))
+    monkeypatch.setattr(transcribe_service, "_pick_transcriber", lambda: FasterWhisperTranscriber())
 
     mock_transcribe = MagicMock(
         side_effect=[

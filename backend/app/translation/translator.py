@@ -1,0 +1,94 @@
+import hashlib
+import json
+
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.models.translation_cache import TranslationCache
+from app.translation.batcher import SrtLine, TranslationBatch, build_batches
+from app.translation.prompt_templates import build_system_prompt, build_user_prompt
+
+
+class TranslationError(Exception):
+    pass
+
+
+def _content_hash(text: str, tone: str, model: str, target_language: str) -> str:
+    return hashlib.sha256(f"{text}|{tone}|{model}|{target_language}".encode()).hexdigest()
+
+
+class SrtTranslator:
+    def __init__(self, client, model: str, tone: str, target_language: str = "vi"):
+        self.client = client
+        self.model = model
+        self.tone = tone
+        self.target_language = target_language
+
+    def translate_lines(self, all_lines: list[SrtLine], db: Session) -> dict[int, str]:
+        already = self._load_from_cache(all_lines, db)
+        settings = get_settings()
+        batches = build_batches(
+            all_lines, already, settings.translation_batch_size, settings.translation_context_size
+        )
+        for batch in batches:
+            translations = self._translate_batch_with_retry(batch)
+            for line, text in zip(batch.lines, translations):
+                already[line.index] = text
+                self._save_to_cache(line.text, text, db)
+        return already
+
+    def _load_from_cache(self, all_lines: list[SrtLine], db: Session) -> dict[int, str]:
+        already: dict[int, str] = {}
+        for line in all_lines:
+            content_hash = _content_hash(line.text, self.tone, self.model, self.target_language)
+            cached = db.query(TranslationCache).filter(TranslationCache.content_hash == content_hash).first()
+            if cached is not None:
+                already[line.index] = cached.translated_text
+        return already
+
+    def _save_to_cache(self, source_text: str, translated_text: str, db: Session) -> None:
+        content_hash = _content_hash(source_text, self.tone, self.model, self.target_language)
+        db.add(
+            TranslationCache(
+                content_hash=content_hash,
+                source_text=source_text,
+                translated_text=translated_text,
+                tone=self.tone,
+                model=self.model,
+                target_language=self.target_language,
+            )
+        )
+        db.commit()
+
+    def _translate_batch_with_retry(self, batch: TranslationBatch) -> list[str]:
+        max_retries = get_settings().translation_max_retries
+        for attempt in range(max_retries + 1):
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": build_system_prompt(self.tone)},
+                    {
+                        "role": "user",
+                        "content": build_user_prompt(
+                            batch.context_before, [l.text for l in batch.lines], batch.context_after
+                        ),
+                    },
+                ],
+                response_format={"type": "json_object"},
+            )
+            try:
+                parsed = json.loads(response.choices[0].message.content)
+                translations = parsed["translations"]
+            except (json.JSONDecodeError, KeyError, TypeError) as e:
+                if attempt == max_retries:
+                    raise TranslationError(f"LLM trả JSON không hợp lệ sau {attempt + 1} lần thử: {e}") from e
+                continue
+            if len(translations) != len(batch.lines):
+                if attempt == max_retries:
+                    raise TranslationError(
+                        f"LLM trả {len(translations)} dòng, cần {len(batch.lines)} — sai lệch sau "
+                        f"{attempt + 1} lần thử"
+                    )
+                continue
+            return translations
+        raise TranslationError("unreachable")
