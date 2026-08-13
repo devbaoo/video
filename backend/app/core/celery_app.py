@@ -8,7 +8,7 @@ celery_app = Celery(
     "video_localization",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["app.tasks.download_tasks"],
+    include=["app.tasks.download_tasks", "app.tasks.transcribe_tasks"],
 )
 
 celery_app.conf.update(

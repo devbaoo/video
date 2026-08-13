@@ -23,6 +23,14 @@ class Settings(BaseSettings):
     min_download_resolution_height: int = 720
     cors_allowed_origins: list[str] = ["http://localhost:5173"]
 
+    whisper_model_size: str = "large-v3-turbo"
+    whisper_device: str = "auto"
+    whisper_compute_type: str = "auto"
+    stt_engine: str = "faster_whisper"
+    whisper_cpp_binary_path: str | None = None
+    whisper_cpp_model_path: str | None = None
+    wer_threshold: float = 0.15
+
 
 @lru_cache
 def get_settings() -> Settings:

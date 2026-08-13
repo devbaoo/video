@@ -6,13 +6,15 @@ from app.models.enums import JobStatus, JobType
 from app.models.job import Job
 from app.schemas.job import JobRead
 from app.tasks.download_tasks import download_episode_task
+from app.tasks.transcribe_tasks import transcribe_episode_task
 
 router = APIRouter()
 
-# Chỉ có DOWNLOAD task ở Phase 1 — các JobType khác (transcribe/translate/...) sẽ được
+# Map job_type -> Celery task dùng cho retry. Các JobType khác (translate/...) sẽ được
 # thêm vào map này khi task tương ứng được implement ở Phase sau.
 JOB_TYPE_TASKS = {
     JobType.DOWNLOAD: download_episode_task,
+    JobType.TRANSCRIBE: transcribe_episode_task,
 }
 
 

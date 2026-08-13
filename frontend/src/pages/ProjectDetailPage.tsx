@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createEpisode, listEpisodes, type Episode, type Job } from '@/api/episodes'
 import { retryJob } from '@/api/jobs'
+import { importSubtitle, listSubtitles, transcribeEpisode } from '@/api/subtitles'
 import { JobProgress } from '@/components/JobProgress'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,12 +11,162 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 const ACTIVE_JOB_STATUSES: Job['status'][] = ['pending', 'running', 'retrying']
 
 function latestJobOf(episode: Episode): Job | null {
   if (episode.jobs.length === 0) return null
   return episode.jobs.reduce((latest, job) => (job.id > latest.id ? job : latest))
+}
+
+function latestJobOfType(episode: Episode, jobType: Job['job_type']): Job | null {
+  const jobs = episode.jobs.filter((job) => job.job_type === jobType)
+  if (jobs.length === 0) return null
+  return jobs.reduce((latest, job) => (job.id > latest.id ? job : latest))
+}
+
+function formatTimestamp(seconds: number): string {
+  const minutes = Math.floor(seconds / 60)
+  const rest = (seconds % 60).toFixed(1).padStart(4, '0')
+  return `${minutes}:${rest}`
+}
+
+interface SubtitleSectionProps {
+  episode: Episode
+  onRetryJob: (jobId: number) => void
+  retryPending: boolean
+  onJobTerminal: () => void
+}
+
+function SubtitleSection({ episode, onRetryJob, retryPending, onJobTerminal }: SubtitleSectionProps) {
+  const queryClient = useQueryClient()
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+
+  const subtitlesQuery = useQuery({
+    queryKey: ['subtitles', episode.id],
+    queryFn: () => listSubtitles(episode.id),
+  })
+
+  const transcribeMutation = useMutation({
+    mutationFn: () => transcribeEpisode(episode.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['episodes', episode.project_id] })
+    },
+  })
+
+  const importMutation = useMutation({
+    mutationFn: (file: File) => importSubtitle(episode.id, file),
+    onSuccess: () => {
+      setSelectedFile(null)
+      queryClient.invalidateQueries({ queryKey: ['subtitles', episode.id] })
+    },
+  })
+
+  function handleImportSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!selectedFile) return
+    importMutation.mutate(selectedFile)
+  }
+
+  function handleTranscribeTerminal() {
+    queryClient.invalidateQueries({ queryKey: ['subtitles', episode.id] })
+    onJobTerminal()
+  }
+
+  const latestTranscribeJob = latestJobOfType(episode, 'transcribe')
+
+  return (
+    <div className="flex flex-col gap-3 border-t pt-3">
+      <h3 className="text-sm font-medium">Subtitles (zh)</h3>
+
+      {latestTranscribeJob && ACTIVE_JOB_STATUSES.includes(latestTranscribeJob.status) ? (
+        <JobProgress jobId={latestTranscribeJob.id} onTerminal={handleTranscribeTerminal} />
+      ) : latestTranscribeJob?.status === 'failed' ? (
+        <div className="flex flex-col gap-2">
+          <Alert variant="destructive">
+            <AlertTitle>Transcribe failed</AlertTitle>
+            <AlertDescription>{latestTranscribeJob.error_message ?? 'Unknown error'}</AlertDescription>
+          </Alert>
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-fit"
+            disabled={retryPending}
+            onClick={() => onRetryJob(latestTranscribeJob.id)}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-fit"
+          disabled={transcribeMutation.isPending}
+          onClick={() => transcribeMutation.mutate()}
+        >
+          {transcribeMutation.isPending ? 'Starting...' : 'Transcribe'}
+        </Button>
+      )}
+      {transcribeMutation.isError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Could not start transcribe</AlertTitle>
+          <AlertDescription>{(transcribeMutation.error as Error).message}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <form className="flex items-end gap-2" onSubmit={handleImportSubmit}>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={`import-srt-${episode.id}`}>Import .srt</Label>
+          <Input
+            id={`import-srt-${episode.id}`}
+            type="file"
+            accept=".srt"
+            onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
+          />
+        </div>
+        <Button type="submit" variant="outline" size="sm" disabled={!selectedFile || importMutation.isPending}>
+          {importMutation.isPending ? 'Importing...' : 'Import'}
+        </Button>
+      </form>
+      {importMutation.isError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Could not import subtitle</AlertTitle>
+          <AlertDescription>{(importMutation.error as Error).message}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {(subtitlesQuery.data ?? []).map((track) => (
+        <div key={track.id} className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <Badge variant="outline">{track.language}</Badge>
+            <Badge variant="secondary">{track.source}</Badge>
+          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>#</TableHead>
+                <TableHead>Time</TableHead>
+                <TableHead>Text</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {track.lines.map((line) => (
+                <TableRow key={line.index}>
+                  <TableCell>{line.index}</TableCell>
+                  <TableCell>
+                    {formatTimestamp(line.start_seconds)} - {formatTimestamp(line.end_seconds)}
+                  </TableCell>
+                  <TableCell className="whitespace-normal">{line.text}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 interface ProjectDetailPageProps {
@@ -121,7 +272,7 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
           <p className="text-sm text-muted-foreground">No episodes yet.</p>
         ) : (
           (episodesQuery.data ?? []).map((episode) => {
-            const latestJob = latestJobOf(episode)
+            const latestDownloadJob = latestJobOfType(episode, 'download')
             return (
               <Card key={episode.id}>
                 <CardHeader>
@@ -131,20 +282,20 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3">
-                  {latestJob && ACTIVE_JOB_STATUSES.includes(latestJob.status) ? (
-                    <JobProgress jobId={latestJob.id} onTerminal={handleJobTerminal} />
-                  ) : latestJob?.status === 'failed' ? (
+                  {latestDownloadJob && ACTIVE_JOB_STATUSES.includes(latestDownloadJob.status) ? (
+                    <JobProgress jobId={latestDownloadJob.id} onTerminal={handleJobTerminal} />
+                  ) : latestDownloadJob?.status === 'failed' ? (
                     <div className="flex flex-col gap-2">
                       <Alert variant="destructive">
                         <AlertTitle>Download failed</AlertTitle>
-                        <AlertDescription>{latestJob.error_message ?? 'Unknown error'}</AlertDescription>
+                        <AlertDescription>{latestDownloadJob.error_message ?? 'Unknown error'}</AlertDescription>
                       </Alert>
                       <Button
                         variant="outline"
                         size="sm"
                         className="w-fit"
                         disabled={retryMutation.isPending}
-                        onClick={() => retryMutation.mutate(latestJob.id)}
+                        onClick={() => retryMutation.mutate(latestDownloadJob.id)}
                       >
                         Retry
                       </Button>
@@ -160,6 +311,15 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
                   ) : (
                     <Badge variant="secondary">{episode.status}</Badge>
                   )}
+
+                  {episode.status === 'ready' ? (
+                    <SubtitleSection
+                      episode={episode}
+                      onRetryJob={(jobId) => retryMutation.mutate(jobId)}
+                      retryPending={retryMutation.isPending}
+                      onJobTerminal={handleJobTerminal}
+                    />
+                  ) : null}
                 </CardContent>
               </Card>
             )

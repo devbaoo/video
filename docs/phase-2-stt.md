@@ -274,21 +274,31 @@ npm run build             # build production, TypeScript strict phải sạch
 
 ## Definition of Done
 
-- [ ] Toàn bộ unit test pass, không phụ thuộc GPU/model thật (dùng mock).
-- [ ] Smoke test WER dưới ngưỡng với audio mẫu tự chuẩn bị.
-- [ ] Luồng import `.srt` có sẵn hoạt động độc lập, không gọi Whisper.
-- [ ] Fallback GPU lỗi → tự chuyển CPU đã verify (test hoặc log thủ công khi tắt CUDA_VISIBLE_DEVICES).
-- [ ] Frontend: `npm test -- --run` + `npm run build` pass thật; nút Transcribe theo dõi qua `JobProgress`, import `.srt` hoạt động, danh sách dòng phụ đề hiển thị đúng.
-- [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
+- [x] Toàn bộ unit test pass, không phụ thuộc GPU/model thật (dùng mock). — `pytest -v` (backend): `37 passed, 4 deselected` (2026-08-13).
+- [ ] Smoke test WER dưới ngưỡng với audio mẫu tự chuẩn bị. — **chưa verify được**, fixture `stt_sample.wav`/`stt_sample_reference.txt` vẫn chưa có (xem Vấn đề tồn đọng). `pytest -v -m smoke` chạy sạch: test tự `SKIPPED` (không fail).
+- [x] Luồng import `.srt` có sẵn hoạt động độc lập, không gọi Whisper. — backend: `test_import_subtitle_valid_creates_track` + `test_import_subtitle_invalid_raises_and_creates_nothing` pass; frontend: test "imports an srt file for a ready episode" pass, gọi `importSubtitle` trực tiếp không qua Job/Celery.
+- [x] Fallback GPU lỗi → tự chuyển CPU đã verify (test hoặc log thủ công khi tắt CUDA_VISIBLE_DEVICES). — `test_transcribe_episode_falls_back_to_cpu_on_cuda_error` + `test_transcribe_episode_fails_when_both_gpu_and_cpu_fail` pass (mock, không có GPU thật trên máy dev).
+- [x] Frontend: `npm test -- --run` + `npm run build` pass thật; nút Transcribe theo dõi qua `JobProgress`, import `.srt` hoạt động, danh sách dòng phụ đề hiển thị đúng. — `npx vitest run`: `9 test files, 29 tests passed` (2026-08-13); `npm run build`: thành công (`tsc -b && vite build`, không lỗi TypeScript).
+- [x] `CHANGELOG.md` + `docs/README.md` cập nhật.
 
 ## Nhật ký triển khai thực tế
 
 _(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã làm/quyết định đáng chú ý. Không dồn đến cuối Phase mới ghi.)_
 
-- (chưa có)
+- 2026-08-13: Cài dependency STT (`faster-whisper`, `stable-ts`, `ctranslate2`, `jiwer`, `openai-whisper` là transitive dep của `stable-ts`) vào `backend/.venv`. Gặp 3 lỗi packaging riêng của Windows, xử lý tuần tự:
+  1. `ModuleNotFoundError: No module named 'pkg_resources'` khi build `openai-whisper` — do pip isolated-build env tự cài `setuptools` mới nhất (81+, đã bỏ `pkg_resources`). Fix: cài với `--no-build-isolation` để build mượn `setuptools==65.5.0` có sẵn trong venv chính (vẫn còn `pkg_resources`).
+  2. `--no-build-isolation` cần `wheel` có sẵn trong venv chính (lệnh `bdist_wheel` của `setup.py`) — venv chưa có. Fix: `pip install wheel` trước.
+  3. `OSError: [WinError 206] filename or extension too long` khi giải nén `torch` (dep của `openai-whisper`) — do Windows `MAX_PATH` 260 ký tự, vướng file license lồng sâu trong `torch`. Đây là giới hạn hệ thống, cần quyền Admin để sửa (bật `LongPathsEnabled` qua registry) — đã hỏi người dùng qua `AskUserQuestion` (3 lựa chọn: bật Long Paths / bỏ `stable-ts` dùng thẳng `faster-whisper` / chuyển venv sang path ngắn hơn). Người dùng chọn bật Long Paths, tự chạy lệnh `reg add "HKLM\SYSTEM\CurrentControlSet\Control\FileSystem" /v LongPathsEnabled /t REG_DWORD /d 1 /f` trong PowerShell Admin (tôi không có quyền Admin để tự chạy). Sau đó cài lại thành công.
+- 2026-08-13: Thêm `python-multipart==0.0.12` vào `requirements.txt` — `app/api/subtitles.py` dùng `UploadFile` cho endpoint import, FastAPI yêu cầu package này mới parse được multipart form, thiếu sẽ lỗi runtime `RuntimeError: Form data requires "python-multipart" to be installed` (phát hiện khi chạy pytest).
+- 2026-08-13: Quyết định thiết kế `SubtitleTrackRead` (schema): trả kèm field `lines: list[SubtitleLineRead]` được tính server-side (đọc + parse lại file `.srt` bằng package `srt` tại thời điểm response) thay vì chỉ trả `file_path` thô — giúp frontend hiển thị bảng dòng phụ đề ngay mà không cần tự parse `.srt` phía client. Phù hợp khung "either is fine" của doc gốc.
+- 2026-08-13: Backend hoàn tất: `audio_extract.py`, `app/stt/{base,device,faster_whisper_transcriber,whisper_cpp_transcriber}.py`, `transcribe_service.py` (fallback GPU→CPU tự động 1 lần khi lỗi CUDA, `_pick_transcriber()` chọn theo `Settings.stt_engine`), `transcribe_tasks.py` (wire Celery), `schemas/subtitle.py`, `api/subtitles.py`, wire `main.py` + `jobs.py` retry map. Test unit: `test_device_detection.py`, `test_srt_validity.py`, `test_transcribe_service.py` (5 test, mock `Transcriber`/`extract_audio`/`detect_device`). Test integration: `test_transcribe_smoke.py` (skip nếu thiếu fixture). `pytest -v`: `37 passed, 4 deselected`.
+- 2026-08-13: Frontend `api/subtitles.ts` — `transcribeEpisode`, `importSubtitle`, `listSubtitles`, types khớp schema backend. `importSubtitle` phải gọi `fetch` trực tiếp (bypass `apiFetch`) vì `apiFetch` ép `Content-Type: application/json`, xung đột với `multipart/form-data` cần boundary tự động của `FormData`. 4 test trong `subtitles.test.ts` pass.
+- 2026-08-13: Wire UI vào `ProjectDetailPage.tsx`: tách `latestJobOf` (dùng cho refetch-interval polling, xét mọi loại job) khỏi `latestJobOfType(episode, jobType)` mới (dùng để render riêng job download vs job transcribe trên cùng 1 episode card, tránh 2 loại job đè lẫn nhau khi cả hai cùng tồn tại). Thêm component `SubtitleSection` (nút Transcribe + `JobProgress` tái dùng + alert lỗi/nút Retry cho job transcribe fail + form import `.srt` + bảng `Table` liệt kê `SubtitleTrack.lines`), chỉ hiển thị khi `episode.status === 'ready'` (raw video đã tải xong). Thêm 5 test mới vào `ProjectDetailPage.test.tsx` (transcribe button, retry cho job transcribe fail, import file, hiển thị bảng dòng phụ đề) — tổng 8 test trong file, 29 test toàn bộ frontend pass; `npm run build` sạch.
 
 ## Vấn đề tồn đọng / Sai khác so với plan
 
 _(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả định chưa xác nhận (đánh dấu ⚠️ GIẢ ĐỊNH), rủi ro phát hiện thêm ngoài dự kiến, đề xuất cho Phase sau.)_
 
-- (chưa có)
+- `backend/tests/fixtures/stt_sample.wav` và `stt_sample_reference.txt` vẫn chưa có trong repo (đúng như ghi chú gốc ở đầu doc — Claude không tự tạo được audio thật). `test_transcribe_smoke.py` tự skip, chưa verify được ngưỡng WER thật trên máy này. Cần người dùng tự chuẩn bị audio mẫu tiếng Trung (~20-30s, 16kHz mono WAV) + transcript tham chiếu rồi chạy `pytest -v -m smoke` để verify khoản này của DoD.
+- Nhánh fallback `whisper.cpp` (`WhisperCppTranscriber`, kích hoạt khi `Settings.stt_engine == "whisper_cpp"`) chưa có unit test riêng và chưa được exercise thực tế (chưa cài binary `whisper.cpp` + model `ggml-large-v3-turbo.bin` trên máy dev) — đúng như doc gốc ghi "không bắt buộc để pass unit test". Nếu sau này cần dùng nhánh này thật (máy không có GPU đủ mạnh cho `faster-whisper`), cần test lại thủ công trước khi tin tưởng.
+- Toàn bộ test STT (unit + frontend) đều chạy trên mock/mô phỏng — chưa có lần transcribe thật nào bằng model Whisper thật trên máy dev này (do thiếu fixture audio ở trên), nên hành vi thực tế của `faster-whisper`/`stable-ts` (tốc độ, VRAM cần thiết, độ chính xác timestamp thật) vẫn chưa được quan sát trực tiếp, chỉ dựa trên tài liệu thư viện.

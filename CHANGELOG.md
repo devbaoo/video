@@ -1,5 +1,15 @@
 # Changelog
 
+## Phase 2 — Speech-to-Text (Trung → SRT)
+
+- STT engine `faster-whisper` (qua `stable-ts`) với auto device detection (`ctranslate2.get_cuda_device_count()`), fallback tự động sang CPU khi transcribe lỗi CUDA lần đầu; fallback binary `whisper.cpp` sẵn sàng qua `Settings.stt_engine` (chưa exercise thực tế trên máy dev, xem "Vấn đề tồn đọng" trong `docs/phase-2-stt.md`).
+- `transcribe_service.py`: extract audio (ffmpeg) → transcribe → validate `.srt` sinh ra (parse lại bằng `srt`, raise nếu overlap/lỗi format) → lưu `SubtitleTrack(source=ASR)`. `import_subtitle()` validate + lưu `.srt` có sẵn (`source=IMPORT`), không qua Job/Celery.
+- API: `POST /episodes/{id}/subtitles/transcribe` (tạo Job, enqueue Celery), `POST /episodes/{id}/subtitles/import` (multipart, validate ngay), `GET /episodes/{id}/subtitles` (trả kèm `lines` đã parse sẵn từ `.srt`, không chỉ `file_path` thô).
+- 5 unit test transcribe service (mock Transcriber, luồng fallback GPU→CPU, luồng import hợp lệ/không hợp lệ) + test device detection + test srt validity + smoke test thật (`-m smoke`, skip nếu thiếu fixture audio mẫu — người dùng cần tự chuẩn bị `backend/tests/fixtures/stt_sample.wav` + `stt_sample_reference.txt`).
+- **Frontend**: `api/subtitles.ts` (`transcribeEpisode`, `importSubtitle` multipart, `listSubtitles`). `ProjectDetailPage` — mỗi episode `status === 'ready'` hiển thị section Subtitles: nút Transcribe (theo dõi qua `JobProgress` tái dùng), retry khi transcribe fail, form import `.srt`, bảng liệt kê dòng phụ đề (index/timestamp/text). 8 test mới cho `ProjectDetailPage`, tổng 29 test frontend pass, `npm run build` sạch.
+- Backend `requirements.txt` thêm `python-multipart` (bắt buộc cho `UploadFile` của FastAPI).
+- ⚠️ Smoke test WER chưa verify được trên máy dev hiện tại — thiếu fixture audio mẫu tiếng Trung thật (chi tiết: `docs/phase-2-stt.md` mục "Vấn đề tồn đọng").
+
 ## Phase 1 — Module Download video
 
 - Downloader adapter pattern (`VideoDownloader` ABC) với fallback chain theo platform: Bilibili (BBDown → yt-dlp), Douyin (yt-dlp → douyin-downloader → douyin-tiktok-api).
