@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+backend/.venv/
+*.db
+*.sqlite3
+
+# Node
+node_modules/
+dist/
+frontend/dist/
+.vite/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+*.cookie
+
+# Media / generated assets (never commit)
+data/
+storage/
+*.mp4
+*.mkv
+*.srt
+*.ass
+!backend/tests/**/*.srt
+*.wav
+*.mp3
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Test/coverage
+.pytest_cache/
+.coverage
+coverage/
+htmlcov/
