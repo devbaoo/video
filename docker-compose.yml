@@ -11,6 +11,72 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+    networks:
+      - video-localization
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: video-localization-backend
+    ports:
+      - "8123:8123"
+    volumes:
+      - backend-data:/app/data
+    environment:
+      - DATABASE_URL=sqlite:///./data/video_localization.db
+      - REDIS_URL=redis://redis:6379/0
+      - STT_ENGINE=faster-whisper
+      - WHISPER_MODEL_SIZE=large-v3
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8123/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - video-localization
+
+  celery-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: video-localization-celery
+    command: celery -A app.core.celery_app worker --pool=solo --loglevel=info
+    volumes:
+      - backend-data:/app/data
+    environment:
+      - DATABASE_URL=sqlite:///./data/video_localization.db
+      - REDIS_URL=redis://redis:6379/0
+      - STT_ENGINE=faster-whisper
+      - WHISPER_MODEL_SIZE=large-v3
+    depends_on:
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    networks:
+      - video-localization
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: video-localization-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - video-localization
 
 volumes:
   redis-data:
+  backend-data:
+
+networks:
+  video-localization:
+    driver: bridge

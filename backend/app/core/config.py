@@ -26,7 +26,8 @@ class Settings(BaseSettings):
     whisper_model_size: str = "large-v3-turbo"
     whisper_device: str = "auto"
     whisper_compute_type: str = "auto"
-    stt_engine: str = "faster_whisper"
+    stt_engine: str = "buzz"  # "faster_whisper" | "buzz" | "whisper_cpp"
+    buzz_binary_path: str | None = None  # Path to Buzz.exe, leave None if in PATH
     whisper_cpp_binary_path: str | None = None
     whisper_cpp_model_path: str | None = None
     wer_threshold: float = 0.15

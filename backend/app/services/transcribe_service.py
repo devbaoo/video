@@ -11,6 +11,7 @@ from app.models.enums import AssetType, JobStatus, SubtitleLanguage, SubtitleSou
 from app.models.job import Job
 from app.models.subtitle_track import SubtitleTrack
 from app.stt.base import Transcriber, TranscriptionError, parse_srt_segments
+from app.stt.buzz_transcriber import BuzzTranscriber
 from app.stt.device import detect_device
 from app.stt.faster_whisper_transcriber import FasterWhisperTranscriber
 from app.stt.whisper_cpp_transcriber import WhisperCppTranscriber
@@ -38,6 +39,8 @@ def _pick_transcriber() -> Transcriber:
     settings = get_settings()
     if settings.stt_engine == "whisper_cpp":
         return WhisperCppTranscriber()
+    elif settings.stt_engine == "buzz":
+        return BuzzTranscriber()
     return FasterWhisperTranscriber()
 
 
