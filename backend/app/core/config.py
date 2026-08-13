@@ -15,6 +15,13 @@ class Settings(BaseSettings):
     openrouter_api_key: str | None = None
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
+    storage_dir: str = "./data/storage"
+    cookies_dir: str = "./data/cookies"
+    bbdown_path: str | None = None
+    douyin_downloader_script_path: str | None = None
+    douyin_tiktok_api_base_url: str = "http://localhost:8001"
+    min_download_resolution_height: int = 720
+
 
 @lru_cache
 def get_settings() -> Settings:

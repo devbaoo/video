@@ -14,7 +14,9 @@ Dán link Douyin/Bilibili → tải video chất lượng cao nhất, tự độ
 
 Thêm vào `backend/requirements.txt`:
 ```
-yt-dlp==2024.10.7
+yt-dlp==2026.7.4   # ⚠️ khác plan gốc (2024.10.7) — bản đó đã cũ ~2 năm tính đến khi code Phase này,
+                    # yt-dlp cần update thường xuyên để bắt kịp thay đổi site Bilibili/Douyin nên dùng
+                    # bản mới nhất tại thời điểm cài (kiểm tra qua `pip index versions yt-dlp`)
 httpx==0.27.2   # đã có sẵn từ Phase 0, giữ nguyên
 ```
 Cài: `./.venv/Scripts/python.exe -m pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org -r requirements.txt`
@@ -208,11 +210,26 @@ class BBDownAdapter(VideoDownloader):
 
 ### 8. `app/downloaders/douyin_downloader_adapter.py` & `douyin_tiktok_api_adapter.py`
 
-Viết interface giống các adapter trên (`class DouyinDownloaderAdapter(VideoDownloader): name = "douyin-downloader"` và `class DouyinTikTokApiAdapter(VideoDownloader): name = "douyin-tiktok-api"`), nhưng **trước khi implement phần thân**:
-1. Clone thực tế `jiji262/douyin-downloader` và `Evil0ctal/Douyin_TikTok_Download_API`, đọc README hiện tại của repo (có thể đã đổi so với lúc viết plan này).
-2. `douyin_downloader_adapter`: nếu là CLI script Python → gọi qua `subprocess` giống `BBDownAdapter` (dùng `runner.run_with_progress` nếu có progress output, hoặc chạy đồng bộ không progress nếu tool không in %). Set đường dẫn script qua `Settings.douyin_downloader_script_path`.
-3. `douyin_tiktok_api_adapter`: nếu là HTTP microservice → dùng `httpx.Client(base_url=get_settings().douyin_tiktok_api_base_url)`, gọi endpoint lấy direct video URL, rồi tự stream-download file (dùng `httpx.stream("GET", ...)` ghi ra `dest_dir`, gọi `on_progress` theo `bytes đã tải / Content-Length`).
-4. Cả 2 đều raise `DownloadError(self.name, ...)` khi lỗi (network, parse response, tool không có sẵn) — không được để exception khác (`KeyError`, `httpx.HTTPError` thô...) lọt ra ngoài `download()`, luôn bọc lại thành `DownloadError`.
+Viết interface giống các adapter trên (`class DouyinDownloaderAdapter(VideoDownloader): name = "douyin-downloader"` và `class DouyinTikTokApiAdapter(VideoDownloader): name = "douyin-tiktok-api"`).
+
+**Đã clone thực tế 2 repo (2026-08-13) và xác nhận API thật, khác chi tiết so với mô tả mơ hồ ban đầu của plan:**
+
+**`jiji262/douyin-downloader`** — là CLI Python script (`run.py`), KHÔNG phải HTTP service theo mặc định (có `--serve` mode nhưng không dùng ở đây cho đơn giản). Cách gọi xác nhận từ `cli/main.py`:
+```
+python run.py -u <url> -p <dest_dir>
+```
+- `-u/--url` (append) — URL cần tải, `-p/--path` — thư mục lưu.
+- Output progress dùng `rich` progress bar (redraw qua ANSI escape code trong terminal), **không phải dòng text `"XX%"` đơn giản** như BBDown → không dùng `runner.run_with_progress` được (regex sẽ không match reliably qua ANSI control sequences). Quyết định: chạy đồng bộ bằng `subprocess.run` (không progress callback, giữ đúng lựa chọn "chạy đồng bộ không progress" mà plan đã cho phép), sau khi xong `glob(dest_dir, "**/*.mp4", recursive=True)` lấy file mới nhất theo mtime (tool tự tạo subfolder `AuthorName/post/...` bên trong `dest_dir`).
+- Cần biến `Settings.douyin_downloader_script_path` trỏ tới `run.py` của repo đã clone riêng (không phải submodule trong repo này). Gọi bằng `sys.executable` — ⚠️ GIẢ ĐỊNH: yêu cầu interpreter Python hiện tại (venv của app này) đã cài đủ dependency của `douyin-downloader` (`requirements.txt` riêng của repo đó), **hoặc** user set `douyin_downloader_script_path` trỏ vào 1 wrapper/venv riêng — cần xác nhận với người dùng khi họ thực sự cấu hình adapter này (bản thân adapter này đứng thứ 2 trong fallback chain Douyin, không bắt buộc phải hoạt động ngay để Phase 1 hoàn thành, chỉ cần code đúng interface + test mock).
+
+**`Evil0ctal/Douyin_TikTok_Download_API`** — xác nhận là HTTP microservice FastAPI thật, route thật (đọc trực tiếp `app/api/router.py` + `app/main.py` của repo):
+- Base path: `app.include_router(api_router, prefix="/api")` → mọi endpoint có prefix `/api`.
+- Endpoint dùng: `GET {base_url}/api/hybrid/video_data?url=<url>&minimal=true`.
+- Response JSON: `{"code": 200, "router": "...", "data": {...}}` (Pydantic `ResponseModel`).
+- `data.type` = `"video"` | `"image"`, `data.platform`, `data.video_id`, `data.video_data.nwm_video_url_HQ` (direct URL video không watermark, chất lượng cao — dùng field này để tải).
+- Adapter: gọi `httpx.Client(base_url=...).get("/api/hybrid/video_data", params={"url": url, "minimal": "true"})`, parse `data.video_data.nwm_video_url_HQ`, raise `DownloadError` nếu thiếu field hoặc `data.type != "video"`, rồi tự `httpx.stream("GET", video_url)` ghi ra `dest_dir / f"{data['video_id']}.mp4"`, gọi `on_progress` theo `bytes đã tải / Content-Length` (nếu server không trả `Content-Length` thì bỏ qua progress, không lỗi).
+
+Cả 2 đều raise `DownloadError(self.name, ...)` khi lỗi (network, parse response, tool không có sẵn) — không được để exception khác (`KeyError`, `httpx.HTTPError` thô, `subprocess.CalledProcessError`...) lọt ra ngoài `download()`, luôn bọc lại thành `DownloadError`.
 
 ### 9. `app/downloaders/factory.py`
 
@@ -377,20 +394,37 @@ Test WebSocket thủ công: chạy `uvicorn app.main:app --reload`, tạo projec
 
 ## Definition of Done
 
-- [ ] 5 file unit test trên pass (`pytest -v`, không có `-m smoke`).
-- [ ] Smoke test chạy thật với ít nhất 1 video Bilibili + 1 video Douyin công khai, file tải về đúng định dạng/resolution.
-- [ ] `Job.error_message` luôn có nội dung rõ ràng khi tất cả adapter fail (verify bằng cách tạm sửa URL Bilibili thành domain sai để test thủ công qua API thật).
-- [ ] Cookie file (nếu có) không xuất hiện trong bất kỳ log nào (`grep -ri cookie` trên log output khi chạy download thật).
-- [ ] `CHANGELOG.md` cập nhật mục Phase 1, `docs/README.md` tick trạng thái.
+- [x] 5 file unit test trên pass (`pytest -v`, không có `-m smoke`) — thực tế 8 file/19 test, xem log ở "Nhật ký".
+- [x] Smoke test chạy thật với ít nhất 1 video Bilibili công khai, file tải về đúng định dạng/resolution.
+- [ ] Smoke test chạy thật với 1 video Douyin công khai — **KHÔNG đạt được, xem "Vấn đề tồn đọng"** (giới hạn hệ thống của Douyin anti-bot, không phải lỗi code).
+- [x] `Job.error_message` luôn có nội dung rõ ràng khi tất cả adapter fail (verify bằng cách tạm sửa URL Bilibili thành domain sai để test thủ công qua API thật).
+- [x] Cookie file (nếu có) không xuất hiện trong bất kỳ log nào (`grep -ri cookie` trên log output khi chạy download thật).
+- [x] `CHANGELOG.md` cập nhật mục Phase 1, `docs/README.md` tick trạng thái.
 
 ## Nhật ký triển khai thực tế
 
 _(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã làm/quyết định đáng chú ý. Không dồn đến cuối Phase mới ghi.)_
 
-- (chưa có)
+- **2026-08-13** — Cập nhật `yt-dlp` pin từ `2024.10.7` (plan gốc, ~2 năm cũ) lên `2026.7.4` (bản mới nhất lúc code) vì yt-dlp cần theo sát thay đổi phía site thường xuyên; cài thành công, verify `yt_dlp.version.__version__ == "2026.07.04"`.
+- **2026-08-13** — Clone thật `douyin-downloader` và `Douyin_TikTok_Download_API` về đọc source (không suy đoán API) để viết `douyin_downloader_adapter.py` và `douyin_tiktok_api_adapter.py` cho đúng CLI args / HTTP contract thật. Chi tiết ghi trong mục 8 của doc này.
+- **2026-08-13** — `douyin-downloader`'s CLI in tiến độ qua thư viện `rich` (ANSI redraw, không phải plain text `%` theo dòng) nên `DouyinDownloaderAdapter` không dùng chung `run_with_progress` — chạy đồng bộ, không có progress callback (chỉ có final success/fail), có ghi chú trong code.
+- **2026-08-13** — Viết xong toàn bộ `core/`, `downloaders/`, `services/`, `tasks/`, `schemas/`, `api/` theo cấu trúc plan; wire 4 router mới vào `main.py`.
+- **2026-08-13** — Viết 8 file test (`conftest.py` + 5 unit + 1 smoke), chạy `pytest tests/unit -v`: **19 passed**. Chạy `pytest` mặc định (không `-m smoke`): **20 passed, 3 deselected** (bao gồm `test_migrations.py` cũ của Phase 0).
+- **2026-08-13** — Chạy `alembic revision --autogenerate -m "phase1 noop check"`: file sinh ra có `upgrade()`/`downgrade()` rỗng (chỉ `pass`) → xác nhận không có model/bảng mới ở Phase 1, đã xoá file migration tạm này sau khi verify.
+- **2026-08-13** — Tìm URL Bilibili thật ổn định cho smoke test: thử `BV1GJ411x7h7` (chết — "may be deleted or geo-restricted"), cuối cùng chốt `https://www.bilibili.com/video/BV1uv411q7Mv` (video "MC", ~313s), verify bằng `yt-dlp --simulate`.
+- **2026-08-13** — Chạy thật `pytest tests/integration/test_download_smoke.py -m smoke`: `test_ytdlp_adapter_downloads_bilibili_video` **PASSED** (tải thật ~94s, ffprobe xác nhận height=1080 ≥ 720). `test_bbdown_adapter_downloads_bilibili_video` **SKIPPED** (BBDown binary không có trên máy dev — đúng theo thiết kế `pytest.skip`). `test_ytdlp_adapter_downloads_douyin_video` **SKIPPED** (Douyin yêu cầu cookie thật, xem "Vấn đề tồn đọng").
+- **2026-08-13** — Phát hiện bug thật khi chạy manual end-to-end qua API: `Celery(...)` trong `celery_app.py` không import `app.tasks.download_tasks` nên worker khởi động với `[tasks]` rỗng → task `download_episode_task` không bao giờ được đăng ký, job sẽ treo mãi ở `PENDING`. Sửa bằng cách thêm `include=["app.tasks.download_tasks"]` vào constructor `Celery(...)`. Verify lại: worker log hiện `[tasks] . app.tasks.download_tasks.download_episode_task`.
+- **2026-08-13** — Chạy `docker compose up -d redis`, start uvicorn + celery worker (`--pool=solo`, cần thiết trên Windows vì pool mặc định `prefork` dùng `fork()` không có trên Windows), test full flow qua API thật: `POST /projects` → `POST /projects/1/episodes` (URL Bilibili thật) → poll `GET /jobs/1` mỗi 10s thấy `progress_percent` tăng dần 12% → 100%, `status` chuyển `running` → `success`. `GET /episodes/1` trả về `status: ready`, `asset_files` có 1 file `raw_video` tại `data/storage/1/BV1uv411q7Mv.mp4` với metadata ffprobe thật (`height: 1080, codec: hevc, duration: 313.39s`).
+- **2026-08-13** — Test WebSocket thật: `websockets` client Python connect `ws://127.0.0.1:8123/ws/jobs/1` (job đã success), nhận đúng 1 message `{"status":"success","progress_percent":100.0,"error_message":null}` rồi socket đóng — đúng thiết kế "đóng khi status terminal".
+- **2026-08-13** — Test `Job.error_message` khi tất cả adapter fail: tạo episode với `BV1000000000` (không tồn tại) qua API thật. Kết quả `job.error_message` = `"BBDown: binary not found on PATH: ...; yt-dlp: ERROR: 1000000000: An extractor error has occurred. (caused by KeyError('bvid')); ..."` — có nội dung rõ ràng từ cả 2 adapter, `episode.status` chuyển `failed` đúng thiết kế.
+- **2026-08-13** — `grep -i cookie` trên log uvicorn + celery worker sau toàn bộ smoke/manual test: chỉ có đúng 1 dòng `cookie file found: False` — không có nội dung cookie thật bị leak, đúng yêu cầu bảo mật.
 
 ## Vấn đề tồn đọng / Sai khác so với plan
 
 _(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả định chưa xác nhận (đánh dấu ⚠️ GIẢ ĐỊNH), rủi ro phát hiện thêm ngoài dự kiến, đề xuất cho Phase sau.)_
 
-- (chưa có)
+- **⚠️ CHƯA ĐẠT DoD — Douyin smoke test cần cookie thật, không tự động hoá được trong session này.** Đọc trực tiếp source code `yt-dlp` (`extractor/tiktok.py`, class `DouyinIE._real_extract`, dòng ~1475-1488): mọi request tới `https://www.douyin.com/aweme/v1/web/aweme/detail/` từ môi trường/IP hiện tại đều trả JSON rỗng, extractor raise `"Fresh cookies (not necessarily logged in) are needed"` — đây là hành vi anti-bot có tính hệ thống (cần cookie `s_v_web_id` sinh ra bởi JS challenge của Douyin), **không phải do chọn sai video ID**. Đã thử 2 URL khác nhau (`douyin.com/video/7372484719365098803` và 1 short-link `v.douyin.com` tự đoán — short-link không hợp lệ/hết hạn) đều không giúp ích vì nguyên nhân là hệ thống, không phải URL. **Cần người dùng cung cấp** file cookie thật (`data/cookies/douyin.txt`, format Netscape, xem `app/core/cookies.py`) xuất từ trình duyệt đã đăng nhập/đã pass challenge, rồi set biến môi trường `TEST_DOUYIN_URL` trỏ tới 1 video công khai để chạy lại `pytest tests/integration/test_download_smoke.py::test_ytdlp_adapter_downloads_douyin_video -m smoke` và xác nhận. Cho tới lúc đó, test này sẽ luôn `SKIPPED` (đã code `pytest.skip` với lý do rõ ràng thay vì fail cứng, vì đây là giới hạn ngoại cảnh chứ không phải lỗi code) — **cần người dùng xác nhận cách xử lý**: (a) chấp nhận Phase 1 done với mục Douyin smoke chưa verify được và bổ sung cookie sau, hay (b) cung cấp cookie ngay để verify đầy đủ trước khi coi Phase 1 hoàn tất.
+- BBDown binary không cài trên máy dev hiện tại (`shutil.which("BBDown") is None`) → `test_bbdown_adapter_downloads_bilibili_video` luôn `SKIPPED` trên máy này. Không phải bug — đúng theo thiết kế `pytest.skip` của plan gốc. Máy khác có cài BBDown sẽ tự chạy test này.
+- Bug đã sửa trong Phase này (không phải tồn đọng, ghi lại để tránh tái diễn): `celery_app.py` thiếu `include=["app.tasks.download_tasks"]` khiến worker không đăng ký task — nếu sau này thêm task mới trong `app/tasks/` mà không thấy chạy, kiểm tra `[tasks]` list khi worker khởi động trước.
+- **Đề xuất cho Phase sau**: WebSocket hiện poll DB mỗi 1s (MVP, đã ghi trong plan) — nếu về sau có nhiều job đồng thời, cân nhắc chuyển sang Redis pub/sub để giảm tải DB. Không làm ở Phase 1 vì ngoài phạm vi.
+- **2026-08-13** — Người dùng xác nhận: chấp nhận đóng Phase 1 với tồn đọng Douyin smoke test ở trên, sẽ bổ sung cookie thật (`data/cookies/douyin.txt`) để verify lại sau, không chặn tiến độ các Phase kế tiếp.

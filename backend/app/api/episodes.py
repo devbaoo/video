@@ -1,0 +1,57 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.core.db import get_db
+from app.downloaders.url_utils import InvalidUrlError, detect_platform
+from app.models.enums import EpisodeStatus, JobStatus, JobType
+from app.models.episode import Episode
+from app.models.job import Job
+from app.models.project import Project
+from app.schemas.episode import EpisodeCreate, EpisodeCreateResponse, EpisodeRead
+from app.tasks.download_tasks import download_episode_task
+
+router = APIRouter()
+
+
+@router.post("/projects/{project_id}/episodes", response_model=EpisodeCreateResponse)
+def create_episode(
+    project_id: int, payload: EpisodeCreate, db: Session = Depends(get_db)
+) -> EpisodeCreateResponse:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="project not found")
+
+    try:
+        platform = detect_platform(payload.source_url)
+    except InvalidUrlError:
+        raise HTTPException(status_code=400, detail="invalid or unsupported source_url")
+
+    episode = Episode(
+        project_id=project_id,
+        episode_number=payload.episode_number,
+        source_url=payload.source_url,
+        source_platform=platform,
+        status=EpisodeStatus.PENDING,
+    )
+    db.add(episode)
+    db.flush()
+
+    job = Job(episode_id=episode.id, job_type=JobType.DOWNLOAD, status=JobStatus.PENDING)
+    db.add(job)
+    db.commit()
+    db.refresh(episode)
+    db.refresh(job)
+
+    async_result = download_episode_task.delay(episode.id, job.id)
+    job.celery_task_id = async_result.id
+    db.commit()
+
+    return EpisodeCreateResponse(episode_id=episode.id, job_id=job.id)
+
+
+@router.get("/episodes/{episode_id}", response_model=EpisodeRead)
+def get_episode(episode_id: int, db: Session = Depends(get_db)) -> Episode:
+    episode = db.get(Episode, episode_id)
+    if episode is None:
+        raise HTTPException(status_code=404, detail="episode not found")
+    return episode
