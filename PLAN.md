@@ -1,6 +1,6 @@
 # PLAN.md — Video Localization App (Douyin/Bilibili → Vietsub + Thuyết minh)
 
-> Trạng thái: **Chờ duyệt** — chưa code Phase nào. Dừng lại chờ xác nhận trước khi bắt đầu Phase 1 (đúng yêu cầu quy trình).
+> Trạng thái: **Đã duyệt, đang triển khai.** Phase 0 done. Plan implementation **chi tiết từng Phase** (file cần tạo, signature, test case, lệnh verify) đã chuyển sang [`docs/`](./docs/README.md) — mỗi Phase 1 file tự đầy đủ ngữ cảnh, mở session mới ở máy khác chỉ cần đọc đúng 1 file trong đó là code tiếp được ngay, không cần lịch sử conversation này. File `PLAN.md` này chỉ còn giữ vai trò tài liệu tổng quan (quyết định kiến trúc, tech stack, data model) — **không sửa/xoá phần chi tiết Phase ở dưới nữa, cập nhật trong `docs/` thay vì đây.**
 
 ## 0. Quyết định kiến trúc đã chốt (qua Q&A với khách hàng)
 
@@ -116,96 +116,21 @@ CHANGELOG.md
 
 ---
 
-## 4. Chi tiết từng Phase
+## 4. Chi tiết từng Phase → xem [`docs/`](./docs/README.md)
 
-### Phase 0 — Setup & Kiến trúc
-**Mục tiêu**: khung dự án chạy được, CI xanh, schema DB dựng xong.
-**Deliverables**: repo structure như mục 3; `docker-compose.yml` (Redis); FastAPI app với `/health` endpoint; Alembic migration đầu tiên tạo đủ 6 bảng ở mục 2; CI (GitHub Actions) chạy `pytest` + `vitest` trên push.
-**Acceptance criteria**:
-- `docker compose up -d && uvicorn app.main:app` → `GET /health` trả `200 {"status":"ok"}`.
-- `alembic upgrade head` chạy sạch trên DB rỗng.
-- CI pipeline pass trên ít nhất Windows + Linux runner (matrix).
-**Rủi ro**: Redis/Docker Desktop chưa cài trên máy dev → tài liệu hóa rõ trong `DEPLOYMENT.md` ngay từ Phase này.
+Plan implementation chi tiết (file cần tạo, class/function signature, thứ tự implement, test case cụ thể, lệnh verify) của từng Phase nằm trong thư mục `docs/`, mỗi Phase 1 file riêng, tự đầy đủ ngữ cảnh:
 
-### Phase 1 — Module Download video
-**Mục tiêu**: dán link → tải video chất lượng cao nhất, có fallback tự động.
-**Deliverables**: interface `VideoDownloader.download(url) -> DownloadResult`; adapter `BBDownAdapter` (Bilibili, `-q "8K 超高清, 1080P 高码率, HDR" -e "hevc,av1,avc"`) + fallback `YtDlpAdapter`; adapter Douyin theo thứ tự `YtDlpAdapter` → `DouyinDownloaderAdapter` (jiji262) → `DouyinTikTokApiAdapter` (gọi HTTP tới service nội bộ); `DownloaderFactory` chọn theo platform detect từ URL; cấu hình cookie lưu qua biến môi trường/keyring (không log ra console); Celery task `download_episode` cập nhật `Job.progress_percent`.
-**Acceptance criteria**:
-- Unit test: URL validator (Douyin/Bilibili/invalid) — 100% nhánh.
-- Unit test: `DownloaderFactory` thử đúng thứ tự adapter khi mock adapter trước fail (assert gọi adapter kế tiếp, không gọi lại adapter đã fail).
-- Integration test (đánh dấu `@pytest.mark.smoke`, không chạy trong CI mặc định): tải 1 video Bilibili công khai qua BBDown, 1 video Douyin công khai qua ít nhất 2 adapter khác nhau (ép fail adapter đầu để test fallback thật) → assert file tồn tại, resolution ≥ kỳ vọng, log ghi rõ adapter đã thành công.
-- Lỗi tất cả adapter đều fail → `Job.status = failed` kèm `error_message` liệt kê lỗi từng adapter (không silent fail).
-**Rủi ro**: Douyin/Bilibili đổi API bất kỳ lúc nào → đã xử lý bằng strategy pattern + fallback chain; cần thêm cảnh báo (log level WARNING) khi 1 adapter liên tục fail để dev biết cần cập nhật.
+- [`docs/phase-0-setup.md`](./docs/phase-0-setup.md) — ✅ Done, kèm bản đồ codebase hiện có.
+- [`docs/phase-1-download.md`](./docs/phase-1-download.md)
+- [`docs/phase-2-stt.md`](./docs/phase-2-stt.md)
+- [`docs/phase-3-translation.md`](./docs/phase-3-translation.md)
+- [`docs/phase-4-blur-editor.md`](./docs/phase-4-blur-editor.md)
+- [`docs/phase-5-subtitle-burn.md`](./docs/phase-5-subtitle-burn.md)
+- [`docs/phase-6-tts-sync.md`](./docs/phase-6-tts-sync.md) — Phase khó nhất, có spec thuật toán đồng bộ chi tiết.
+- [`docs/phase-7-export-content.md`](./docs/phase-7-export-content.md)
+- [`docs/phase-8-hardening-e2e.md`](./docs/phase-8-hardening-e2e.md)
 
-### Phase 2 — Speech-to-Text (Trung → SRT)
-**Mục tiêu**: transcribe video ra `.srt` tiếng Trung chính xác cao.
-**Deliverables**: `WhisperTranscriber` wrapper quanh `faster-whisper` (`large-v3-turbo`, `device="auto"`), tích hợp `stable-ts` để refine timestamp; endpoint/Job cho phép chọn "transcribe tự động" hoặc "import `.srt` có sẵn"; fallback `whisper.cpp` khi không detect được CUDA và máy yếu (đo qua config/flag, không tự động phức tạp hóa — cho phép người dùng ép chọn engine).
-**Acceptance criteria**:
-- Unit test: parser output của `faster-whisper` → `.srt` hợp lệ (parse lại bằng `srt` không lỗi, timestamp tăng dần, không overlap).
-- Integration test: transcribe 1 audio mẫu tiếng Trung ~30s có transcript tham chiếu sẵn, tính WER, assert dưới ngưỡng (đề xuất WER < 15% cho phim/video nói rõ ràng — điều chỉnh sau khi có mẫu thật).
-- Test riêng "import .srt có sẵn" bỏ qua transcribe, dùng thẳng file import.
-**Rủi ro**: GPU không có/driver lỗi → wrapper phải catch lỗi CUDA cụ thể và tự fallback CPU thay vì crash; thời gian transcribe CPU lâu → tiến độ % phải cập nhật theo segment, không chỉ 0%→100% đột ngột.
-
-### Phase 3 — Dịch SRT (Trung → Việt) qua LLM API
-**Mục tiêu**: dịch tự nhiên, đúng ngữ cảnh, giữ timestamp.
-**Deliverables**: `SrtTranslator` dùng OpenAI SDK trỏ OpenRouter; prompt template có tham số `tone` (ngôn tình/hài/hành động/trung tính...); batching theo cụm N dòng liền kề kèm 1-2 dòng context trước/sau (chỉ trả về dòng cần dịch, dùng structured output/JSON mode để parse an toàn); endpoint edit tay từng dòng trên UI (PATCH 1 dòng, không cần dịch lại cả file); cache kết quả dịch theo hash(nội dung gốc + tone + model) để không dịch lại khi re-run.
-**Acceptance criteria**:
-- Unit test: parser SRT giữ đúng timestamp/index sau round-trip dịch (input N dòng → output N dòng, index/timestamp khớp 100%).
-- Snapshot test: 1 file mẫu cố định, dịch qua mock LLM trả response cố định → so khớp snapshot (phát hiện regression khi đổi prompt).
-- Integration test thật (`@pytest.mark.smoke`, cần API key): dịch 1 file mẫu ngắn, review thủ công chất lượng, assert không có dòng rỗng/lỗi JSON parse.
-**Rủi ro**: LLM trả sai format/thiếu dòng → validate strict số lượng dòng trả về khớp input, retry với prompt nhắc lại nếu lệch; chi phí API → cache là bắt buộc, không tùy chọn.
-
-### Phase 4 — Video Editor: hiệu ứng Blur
-**Mục tiêu**: chọn vùng + thời gian cần blur, render ra video.
-**Deliverables**: frontend timeline + canvas (`fabric.js`) tạo/kéo/resize rectangle, gắn keyframe theo thời điểm; backend nhận `keyframes_json` (list `{timestamp, x, y, w, h}`), nội suy tuyến tính giữa các keyframe; render qua ffmpeg filter graph (`boxblur`/`gblur` + `overlay`/`crop`/`sendcmd` để blur theo thời gian và tọa độ động — cần dựng filter graph động theo số lượng + timing của từng BlurRegion, đây là phần kỹ thuật khó của Phase, dùng `sendcmd`/`geq` hoặc chia video thành segment theo thời gian nếu filter động quá phức tạp).
-**Acceptance criteria**:
-- Unit test: hàm nội suy keyframe (input 2+ keyframe, thời điểm giữa → tọa độ đúng theo linear interpolation, thời điểm ngoài range → giữ giá trị keyframe gần nhất).
-- Integration test: render clip mẫu ngắn (~5s) có 1 vùng blur cố định trong khoảng [1s,3s] → extract frame tại 0.5s (chưa blur), 2s (đã blur), 4s (hết blur) bằng ffmpeg, so sánh độ mờ (variance of Laplacian hoặc so sánh histogram) để xác nhận đúng frame nào bị blur.
-**Rủi ro**: filter graph động theo nhiều vùng/nhiều keyframe có thể phức tạp/chậm với video dài → đánh giá thực tế ở Phase này, nếu cần sẽ chuyển sang chiến lược "render theo segment rồi concat" thay vì 1 filter graph khổng lồ.
-
-### Phase 5 — Burn Vietsub vào video
-**Mục tiêu**: burn phụ đề Việt có style tùy chỉnh, đẹp như CapCut.
-**Deliverables**: `SrtToAssConverter` (dùng `pysubs2`) nhận config (vị trí, font, cỡ chữ, màu chữ, màu/độ mờ nền, viền, căn lề, max dòng/khung) → sinh `.ass`; auto word-wrap câu dài theo giới hạn ký tự/khung hình để không tràn; render qua ffmpeg filter `ass`.
-**Acceptance criteria**:
-- Unit test: convert `.srt` mẫu → `.ass`, parse lại bằng `pysubs2`, assert style fields khớp config đã truyền vào (font/size/color/position).
-- Unit test: word-wrap — câu dài giả lập → assert số ký tự/dòng ≤ ngưỡng cấu hình.
-- Integration test: render với ≥3 bộ config khác nhau (vị trí top/bottom, font khác nhau) → assert video output tồn tại, duration khớp gốc, ffprobe không báo lỗi encode.
-**Rủi ro**: font tiếng Việt có dấu không có sẵn trên máy render → Phase 8 sẽ test riêng edge case font, nhưng Phase 5 cần bundle sẵn ít nhất 1 font Unicode đầy đủ (VD Noto Sans) kèm theo app để làm mặc định an toàn.
-
-### Phase 6 — Text-to-Speech thuyết minh + đồng bộ timestamp (Phase khó nhất)
-**Mục tiêu**: sinh thuyết minh Việt khớp timeline gốc.
-
-**Chiến lược đồng bộ đề xuất (cascading, ưu tiên giữ giọng tự nhiên trước, can thiệp mạnh sau)**:
-
-1. **Generate lần 1 ở rate mặc định (0%)** cho từng dòng, đo `actual_duration` qua ffprobe, so với `target_duration` = duration khung sub gốc.
-2. Tính `ratio = target_duration / actual_duration`.
-   - Nếu `0.97 ≤ ratio ≤ 1.03`: giữ nguyên, không can thiệp.
-   - Nếu lệch trong khoảng **±30%** (`0.7 ≤ ratio ≤ 1.3`... quy đổi sang % của edge-tts): **generate lại lần 2** với tham số `rate` của `edge-tts` điều chỉnh tương ứng (VD `ratio=0.85` → cần đọc nhanh hơn → `rate="+15%"`). Đây là bước ưu tiên vì giữ giọng tự nhiên nhất, chỉ tốn 1 lần generate lại (có cache theo text+rate để tránh gọi lại khi re-run).
-3. Nếu sau bước 2 vẫn lệch (rate đã ở biên an toàn ±30% mà vẫn không đủ, hoặc rate hiệu quả thực tế của edge-tts không tuyến tính hoàn hảo): áp **time-stretch bằng ffmpeg `atempo`** (pitch-preserving) cho phần lệch còn lại, giới hạn hệ số co giãn bổ sung trong khoảng **±15%** để tránh nghe robot/méo giọng. `atempo` chỉ nhận 0.5–2.0 mỗi lần, nếu cần hệ số ngoài range thì chain nhiều `atempo` filter.
-4. Nếu vẫn không đủ (câu dịch quá dài so với khung gốc) — không ép time-stretch quá ngưỡng tự nhiên: **giãn khung thời gian** bằng cách lấn sang khoảng lặng (gap) của dòng kế tiếp nếu có sẵn slack (kiểm tra `next_line.start - current_line.end`); nếu không đủ slack, **đánh dấu dòng này là `sync_warning=true`** kèm độ lệch (ms) để người dùng review tay trên UI (không tự động cắt xén nội dung dịch — quyết định rút gọn văn bản là thao tác tay, có gợi ý nhưng không tự làm).
-5. Ghép toàn bộ audio theo timeline gốc (anchor = timestamp gốc của từng dòng `.srt`), chèn silence đúng độ dài giữa các dòng dựa trên gap thực tế sau khi đã điều chỉnh ở bước 3-4.
-6. Trộn với audio nền gốc: option giữ nhạc nền ở volume thấp (ffmpeg `amix` với `weights`) hoặc tắt hẳn (mute track gốc, giữ track thuyết minh).
-
-**Trade-off đã cân nhắc**: pure time-stretch toàn bộ (bỏ qua bước rate-adjustment) đơn giản hơn nhưng dễ nghe "robot" nếu co giãn nhiều; pure rate-adjustment không đủ nếu câu dịch quá dài do khác biệt cấu trúc câu Việt-Trung. Cascading 4 bước trên cân bằng giữa tự nhiên và độ khớp, có ngưỡng rõ ràng thay vì "đồng bộ chung chung". Tham khảo cách `ffsubsync` đo lệch audio-subtitle cho phần logic đo `actual_duration`/gap ở bước 1 và 4.
-
-**Deliverables**: `TtsSynthesizer` interface (implement `EdgeTtsSynthesizer` trước) + `SyncAdjuster` (áp dụng 4 bước trên) + `AudioMuxer` (ghép track + mix nền).
-**Acceptance criteria**:
-- Unit test: `SyncAdjuster` với các case giả lập (ratio trong ngưỡng OK / cần rate-adjust / cần atempo / cần cảnh báo tay) — assert đúng nhánh xử lý được chọn.
-- Integration test: full pipeline 1 đoạn ~10-15 dòng sub ngắn, đo lại duration audio output từng dòng bằng ffprobe, assert lệch so với khung gốc trong ±200ms (trừ các dòng đã đánh dấu `sync_warning`).
-**Rủi ro**: `edge-tts` `rate` không tuyến tính hoàn hảo với duration thực tế → cần đo thực nghiệm với vài mẫu trước khi chốt công thức map ratio→rate% chính xác (sẽ ghi kết quả thực nghiệm vào code comment/test fixture).
-
-### Phase 7 — Xuất video hoàn chỉnh + sinh Content
-**Mục tiêu**: export file final + title/description + thumbnail prompt (có reuse template theo series).
-**Deliverables**: `Exporter` ghép video blur + sub burned-in + audio thuyết minh → file cuối (chọn codec/bitrate/resolution qua config); `ContentGenerator` (LLM sinh title/description dựa trên bản dịch SRT + genre/series input); `ThumbnailPromptGenerator`: tập đầu series → sinh + lưu `ThumbnailTemplate` (style/layout); tập tiếp theo → load template có sẵn theo `project_id`, chỉ thay chi tiết số tập trong prompt (không gọi LLM sinh lại toàn bộ style).
-**Acceptance criteria**:
-- Integration test: full export end-to-end trên project mẫu vài giây (từ download giả lập/fixture → transcribe → dịch → blur → burn → tts → export), assert file final tồn tại, có đủ video+audio track, duration khớp.
-- Test riêng "reuse template": tạo tập 1 (sinh template mới), tạo tập 2 cùng `project_id` → assert `style_prompt`/`layout_description` trả về giống hệt tập 1, chỉ phần text số tập khác.
-**Rủi ro**: LLM đôi khi không tuân thủ đúng format template khi tái sử dụng → validate output có giữ đúng các field cố định (style keyword) trước khi lưu, retry nếu lệch.
-
-### Phase 8 — Hardening, E2E Testing & Bàn giao
-**Mục tiêu**: production-ready, tài liệu đầy đủ.
-**Deliverables**: Playwright E2E (luồng đầy đủ dán link → qua từng bước → export, dùng fixture video ngắn); test edge case (link die, API key sai/hết quota, video dài, mất mạng giữa job, font thiếu dấu tiếng Việt, ký tự đặc biệt trong filename); test hiệu năng với video dài thật (đo thời gian từng bước, memory); `TESTING.md` (checklist QA tay: chất lượng dịch, chất lượng giọng đọc, độ khớp Vietsub); `USER_GUIDE.md`; `DEPLOYMENT.md` (cài đặt theo từng OS: ffmpeg, Python, Node, Docker, model whisper, BBDown, cookie setup); security review (grep codebase đảm bảo API key không log/không commit, `.gitignore` cho file cookie/`.env`).
-**Acceptance criteria**: toàn bộ test suite (trừ smoke test tốn phí) pass trong CI; checklist `TESTING.md` được review ít nhất 1 lần thủ công trên 1 project thật end-to-end.
+Mỗi file có mục tiêu/deliverables/acceptance criteria/rủi ro như tóm tắt gốc bên dưới, cộng thêm: cấu trúc file cần tạo, pseudocode signature cụ thể, danh sách test case chi tiết (không chỉ mô tả chung chung), và checklist "Definition of Done".
 
 ---
 
@@ -222,4 +147,4 @@ CHANGELOG.md
 
 ---
 
-**Bước tiếp theo**: chờ bạn duyệt plan này. Sau khi duyệt, tôi sẽ bắt đầu Phase 0 (setup repo, docker-compose, schema, CI).
+**Bước tiếp theo**: Phase 0 đã xong (xem `CHANGELOG.md`). Tiếp tục theo [`docs/phase-1-download.md`](./docs/phase-1-download.md).

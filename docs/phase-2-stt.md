@@ -1,0 +1,269 @@
+# Phase 2 — Speech-to-Text (Trung → SRT)
+
+## Verify trước khi bắt đầu
+
+```bash
+cd backend && ./.venv/Scripts/python.exe -m pytest -v   # Phase 0+1 phải pass hết (trừ -m smoke)
+```
+
+## Mục tiêu
+
+Transcribe video (đã tải ở Phase 1) ra `.srt` tiếng Trung, timestamp chính xác. Cho phép chọn transcribe tự động hoặc import `.srt` có sẵn.
+
+## Cài thêm dependency
+
+```
+faster-whisper==1.0.3
+stable-ts==2.17.5
+srt==3.5.3
+jiwer==3.0.4        # tính WER cho test
+```
+Cài qua `pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org -r requirements.txt`.
+
+Binary ngoài (fallback CPU yếu): **whisper.cpp** — build từ [ggerganov/whisper.cpp](https://github.com/ggerganov/whisper.cpp), tải model `ggml-large-v3-turbo.bin`, set `Settings.whisper_cpp_binary_path` + `whisper_cpp_model_path`. Chỉ cần cài nếu thực sự test nhánh fallback này (không bắt buộc để pass unit test — unit test sẽ mock).
+
+## Settings mới (`app/core/config.py`)
+
+```python
+whisper_model_size: str = "large-v3-turbo"
+whisper_device: str = "auto"          # "auto" | "cuda" | "cpu"
+whisper_compute_type: str = "auto"    # "auto" -> float16 nếu cuda, int8 nếu cpu
+stt_engine: str = "faster_whisper"    # "faster_whisper" | "whisper_cpp" (ép chọn khi cần)
+whisper_cpp_binary_path: str | None = None
+whisper_cpp_model_path: str | None = None
+wer_threshold: float = 0.15            # ngưỡng chấp nhận WER cho integration test
+```
+
+## Cấu trúc file cần tạo
+
+```
+backend/app/
+  core/
+    audio_extract.py       # extract_audio(video_path, dest_wav_path) — ffmpeg subprocess
+  stt/
+    __init__.py
+    base.py                  # Transcriber ABC, TranscriptionResult, TranscriptionSegment
+    device.py                 # detect_device() -> (device, compute_type)
+    faster_whisper_transcriber.py   # dùng stable-ts wrap faster-whisper
+    whisper_cpp_transcriber.py       # fallback subprocess
+  services/
+    transcribe_service.py               # orchestrate extract audio -> transcribe -> validate srt -> lưu SubtitleTrack
+  tasks/
+    transcribe_tasks.py
+  api/
+    subtitles.py                          # POST .../transcribe, POST .../import, GET .../subtitles
+
+backend/tests/unit/
+  test_device_detection.py
+  test_srt_validity.py           # validate output srt hợp lệ (parse lại bằng `srt`)
+  test_transcribe_service.py      # mock Transcriber, test luồng lưu SubtitleTrack + import flow
+
+backend/tests/integration/
+  test_transcribe_smoke.py        # @pytest.mark.smoke — transcribe audio mẫu thật, tính WER
+
+backend/tests/fixtures/
+  stt_sample.wav                   # (⚠ bạn tự thêm — xem ghi chú bên dưới)
+  stt_sample_reference.txt
+```
+
+> ⚠ **`stt_sample.wav` không có sẵn trong repo** — tôi (Claude) không thể tạo file audio thật. Trước khi chạy `test_transcribe_smoke.py`, bạn cần tự thu/lấy 1 đoạn audio tiếng Trung ngắn (~20-30s, giọng rõ, ít nhạc nền) từ nguồn hợp lệ (video test nội bộ hoặc tự thu), đặt vào `backend/tests/fixtures/stt_sample.wav` (16kHz mono PCM WAV), và gõ tay transcript chính xác vào `stt_sample_reference.txt`.
+
+## Chi tiết implementation
+
+### 1. `app/core/audio_extract.py`
+
+```python
+def extract_audio(video_path: Path, dest_wav_path: Path) -> Path:
+    cmd = ["ffmpeg", "-y", "-i", str(video_path), "-vn", "-ac", "1", "-ar", "16000", str(dest_wav_path)]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg audio extract failed: {result.stderr[-2000:]}")
+    return dest_wav_path
+```
+
+### 2. `app/stt/device.py` — dùng `ctranslate2` (dependency có sẵn của `faster-whisper`), KHÔNG thêm `torch` (quá nặng)
+
+```python
+def detect_device() -> tuple[str, str]:
+    settings = get_settings()
+    if settings.whisper_device != "auto":
+        device = settings.whisper_device
+    else:
+        import ctranslate2
+        device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
+
+    if settings.whisper_compute_type != "auto":
+        compute_type = settings.whisper_compute_type
+    else:
+        compute_type = "float16" if device == "cuda" else "int8"
+
+    return device, compute_type
+```
+
+### 3. `app/stt/base.py`
+
+```python
+@dataclass
+class TranscriptionSegment:
+    index: int
+    start_seconds: float
+    end_seconds: float
+    text: str
+
+@dataclass
+class TranscriptionResult:
+    segments: list[TranscriptionSegment]
+    language: str
+
+    def to_srt_string(self) -> str:
+        import srt
+        subs = [srt.Subtitle(index=s.index, start=timedelta(seconds=s.start_seconds),
+                              end=timedelta(seconds=s.end_seconds), content=s.text)
+                for s in self.segments]
+        return srt.compose(subs)
+
+class TranscriptionError(Exception):
+    def __init__(self, engine: str, message: str):
+        self.engine = engine
+        super().__init__(f"[{engine}] {message}")
+
+class Transcriber(ABC):
+    name: ClassVar[str]
+
+    @abstractmethod
+    def transcribe(self, audio_path: Path, language: str = "zh") -> TranscriptionResult: ...
+```
+
+### 4. `app/stt/faster_whisper_transcriber.py` — dùng `stable-ts` bọc `faster-whisper`
+
+```python
+class FasterWhisperTranscriber(Transcriber):
+    name = "faster-whisper"
+
+    def transcribe(self, audio_path: Path, language: str = "zh") -> TranscriptionResult:
+        import stable_whisper
+        device, compute_type = detect_device()
+        settings = get_settings()
+        try:
+            model = stable_whisper.load_faster_whisper(
+                settings.whisper_model_size, device=device, compute_type=compute_type,
+            )
+            result = model.transcribe(str(audio_path), language=language, vad=True)
+        except Exception as e:  # CTranslate2/CUDA lỗi runtime (driver thiếu, out-of-memory...)
+            raise TranscriptionError(self.name, str(e)) from e
+
+        segments = [
+            TranscriptionSegment(index=i + 1, start_seconds=seg.start, end_seconds=seg.end, text=seg.text.strip())
+            for i, seg in enumerate(result.segments)
+        ]
+        return TranscriptionResult(segments=segments, language=language)
+```
+
+**Xử lý fallback GPU→CPU trong `transcribe_service.py` (không phải trong transcriber)**: nếu `device == "cuda"` và `FasterWhisperTranscriber` raise `TranscriptionError` với message chứa dấu hiệu lỗi CUDA (`"CUDA" in str(e)` hoặc `"cudnn" in str(e).lower()`), service tự động thử lại 1 lần với `device="cpu"` trước khi coi là fail hẳn — không cần người dùng tự chọn lại.
+
+### 5. `app/stt/whisper_cpp_transcriber.py` — subprocess, dùng khi `Settings.stt_engine == "whisper_cpp"`
+
+```python
+class WhisperCppTranscriber(Transcriber):
+    name = "whisper.cpp"
+
+    def transcribe(self, audio_path: Path, language: str = "zh") -> TranscriptionResult:
+        settings = get_settings()
+        if not settings.whisper_cpp_binary_path or not settings.whisper_cpp_model_path:
+            raise TranscriptionError(self.name, "whisper_cpp_binary_path/model_path chưa cấu hình")
+        cmd = [settings.whisper_cpp_binary_path, "-m", settings.whisper_cpp_model_path,
+               "-f", str(audio_path), "-l", language, "-osrt", "-of", str(audio_path.with_suffix(""))]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise TranscriptionError(self.name, result.stderr[-2000:])
+        srt_path = audio_path.with_suffix(".srt")
+        if not srt_path.exists():
+            raise TranscriptionError(self.name, "no .srt output produced")
+        # parse lại file .srt bằng `srt` package -> TranscriptionResult (tái dùng hàm parse chung)
+```
+
+### 6. `app/services/transcribe_service.py`
+
+```python
+def transcribe_episode(episode_id: int, job_id: int, db: Session) -> bool:
+    episode = db.get(Episode, episode_id)
+    job = db.get(Job, job_id)
+    job.status = JobStatus.RUNNING
+    db.commit()
+
+    raw_video = _get_raw_video_asset(db, episode_id)  # AssetFile asset_type=RAW_VIDEO mới nhất
+    wav_path = get_episode_dir(episode_id) / "audio_zh.wav"
+    extract_audio(Path(raw_video.file_path), wav_path)
+
+    engine = _pick_transcriber()  # theo Settings.stt_engine, có logic fallback GPU->CPU->whisper.cpp ở đây
+    try:
+        result = engine.transcribe(wav_path, language="zh")
+    except TranscriptionError as e:
+        job.status = JobStatus.FAILED
+        job.error_message = str(e)
+        db.commit()
+        return False
+
+    srt_path = get_episode_dir(episode_id) / "subtitle_zh_asr.srt"
+    srt_path.write_text(result.to_srt_string(), encoding="utf-8")
+    _validate_srt_file(srt_path)  # parse lại bằng `srt`, raise nếu lỗi format/overlap
+
+    db.add(SubtitleTrack(episode_id=episode_id, language=SubtitleLanguage.ZH,
+                          source=SubtitleSource.ASR, file_path=str(srt_path)))
+    job.status = JobStatus.SUCCESS
+    job.progress_percent = 100.0
+    db.commit()
+    return True
+
+
+def import_subtitle(episode_id: int, uploaded_content: bytes, db: Session) -> SubtitleTrack:
+    # validate bằng srt.parse trước khi lưu; raise ValueError nếu file không parse được
+    # lưu file vào get_episode_dir(episode_id)/subtitle_zh_import.srt
+    # tạo SubtitleTrack(source=SubtitleSource.IMPORT)
+```
+
+### 7. API (`app/api/subtitles.py`)
+
+```
+POST /episodes/{id}/subtitles/transcribe    -> tạo Job(job_type=TRANSCRIBE), enqueue Celery task, trả {job_id}
+POST /episodes/{id}/subtitles/import         -> multipart upload .srt, validate ngay (400 nếu parse lỗi),
+                                                 lưu trực tiếp (không qua Job/Celery vì không tốn thời gian)
+GET  /episodes/{id}/subtitles                -> list SubtitleTrack của episode
+```
+
+## Test cần viết
+
+**`tests/unit/test_device_detection.py`**
+- Mock `ctranslate2.get_cuda_device_count` trả `1` → `detect_device()` = `("cuda", "float16")`.
+- Mock trả `0` → `("cpu", "int8")`.
+- `Settings.whisper_device = "cpu"` (ép cứng) → bỏ qua detect, trả `("cpu", ...)` luôn dù mock cuda > 0.
+
+**`tests/unit/test_srt_validity.py`**
+- Tạo `TranscriptionResult` giả với vài segment → `to_srt_string()` → parse lại bằng `srt.parse()` không lỗi.
+- Timestamp tăng dần, không overlap (assert `segments[i].end <= segments[i+1].start` cho vài cặp liền kề).
+- Case cố tình tạo segment overlap → `_validate_srt_file` (hàm nội bộ service) phải raise/return lỗi rõ ràng (không âm thầm bỏ qua).
+
+**`tests/unit/test_transcribe_service.py`** (mock `Transcriber`, `extract_audio`, DB session thật SQLite in-memory hoặc `tmp_path`)
+- `FasterWhisperTranscriber.transcribe` raise `TranscriptionError("cuda out of memory...")`, device ban đầu là `"cuda"` → service tự fallback CPU, gọi transcribe lần 2 → assert `Job.status == SUCCESS` nếu lần 2 thành công.
+- `transcribe_episode` thành công → assert `SubtitleTrack` được tạo với `source=ASR`, `language=ZH`, file tồn tại trên đĩa (dùng `tmp_path` làm `storage_dir` qua monkeypatch settings).
+- `import_subtitle` với nội dung `.srt` hợp lệ → tạo đúng `SubtitleTrack(source=IMPORT)`. Với nội dung sai format → raise `ValueError`, không tạo record.
+
+**`tests/integration/test_transcribe_smoke.py`** (`@pytest.mark.smoke`, skip nếu thiếu `backend/tests/fixtures/stt_sample.wav`)
+- Transcribe `stt_sample.wav` bằng `FasterWhisperTranscriber` thật → dùng `jiwer.wer(reference, hypothesis)` so với `stt_sample_reference.txt`, assert `wer < settings.wer_threshold` (0.15).
+- Assert `.srt` sinh ra parse lại được bằng `srt.parse()`.
+
+## Lệnh verify khi xong
+
+```bash
+cd backend
+./.venv/Scripts/python.exe -m pytest -v
+./.venv/Scripts/python.exe -m pytest -v -m smoke   # cần fixture audio + GPU hoặc CPU đủ mạnh (có thể chậm)
+```
+
+## Definition of Done
+
+- [ ] Toàn bộ unit test pass, không phụ thuộc GPU/model thật (dùng mock).
+- [ ] Smoke test WER dưới ngưỡng với audio mẫu tự chuẩn bị.
+- [ ] Luồng import `.srt` có sẵn hoạt động độc lập, không gọi Whisper.
+- [ ] Fallback GPU lỗi → tự chuyển CPU đã verify (test hoặc log thủ công khi tắt CUDA_VISIBLE_DEVICES).
+- [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.

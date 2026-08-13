@@ -1,0 +1,31 @@
+# Docs — Implementation Plans theo Phase
+
+Thư mục này chứa plan implementation **chi tiết, tự đầy đủ ngữ cảnh** cho từng Phase, để có thể mở một session Claude Code mới (không có lịch sử conversation cũ) và tiếp tục code ngay.
+
+**Cách dùng khi bắt đầu 1 Phase mới ở session/máy khác:**
+1. Đọc [`../PLAN.md`](../PLAN.md) mục 0-3 để nắm tech stack + data model tổng quan (không cần đọc phần chi tiết từng Phase trong đó nữa — đã chuyển hết vào đây).
+2. Đọc file `phase-N-*.md` tương ứng — mỗi file có đủ: file cần tạo, signature, thứ tự làm, test cần viết, lệnh verify.
+3. Đọc [`../CHANGELOG.md`](../CHANGELOG.md) để biết Phase nào đã xong.
+4. Chạy lệnh "Verify trước khi bắt đầu" ở đầu mỗi file phase để chắc chắn Phase trước đó vẫn pass trên máy hiện tại.
+
+**Nguyên tắc bắt buộc** (nhắc lại từ yêu cầu gốc của khách hàng):
+- Chỉ chuyển Phase tiếp theo khi Phase hiện tại có test đầy đủ và **pass thật** (chạy lệnh thật, không suy đoán).
+- Mỗi Phase xong phải cập nhật `CHANGELOG.md` + tick checklist "Definition of Done" ở cuối file phase tương ứng.
+- Test gọi API/service ngoài tốn phí → đánh dấu `@pytest.mark.smoke`, không chạy mặc định trong CI.
+- Báo cáo/comment quan trọng bằng tiếng Việt, code/tên biến bằng tiếng Anh.
+
+## Danh sách Phase
+
+| Phase | File | Trạng thái |
+|---|---|---|
+| 0 — Setup & Kiến trúc | [`phase-0-setup.md`](./phase-0-setup.md) | ✅ Done |
+| 1 — Download video | [`phase-1-download.md`](./phase-1-download.md) | ⬜ Chưa bắt đầu |
+| 2 — Speech-to-Text | [`phase-2-stt.md`](./phase-2-stt.md) | ⬜ Chưa bắt đầu |
+| 3 — Dịch SRT | [`phase-3-translation.md`](./phase-3-translation.md) | ⬜ Chưa bắt đầu |
+| 4 — Blur editor | [`phase-4-blur-editor.md`](./phase-4-blur-editor.md) | ⬜ Chưa bắt đầu |
+| 5 — Burn Vietsub | [`phase-5-subtitle-burn.md`](./phase-5-subtitle-burn.md) | ⬜ Chưa bắt đầu |
+| 6 — TTS + đồng bộ | [`phase-6-tts-sync.md`](./phase-6-tts-sync.md) | ⬜ Chưa bắt đầu |
+| 7 — Export + Content | [`phase-7-export-content.md`](./phase-7-export-content.md) | ⬜ Chưa bắt đầu |
+| 8 — Hardening & E2E | [`phase-8-hardening-e2e.md`](./phase-8-hardening-e2e.md) | ⬜ Chưa bắt đầu |
+
+> Cập nhật cột Trạng thái + `CHANGELOG.md` mỗi khi xong 1 Phase.
