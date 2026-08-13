@@ -267,3 +267,15 @@ cd backend
 - [ ] Luồng import `.srt` có sẵn hoạt động độc lập, không gọi Whisper.
 - [ ] Fallback GPU lỗi → tự chuyển CPU đã verify (test hoặc log thủ công khi tắt CUDA_VISIBLE_DEVICES).
 - [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
+
+## Nhật ký triển khai thực tế
+
+_(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã làm/quyết định đáng chú ý. Không dồn đến cuối Phase mới ghi.)_
+
+- (chưa có)
+
+## Vấn đề tồn đọng / Sai khác so với plan
+
+_(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả định chưa xác nhận (đánh dấu ⚠️ GIẢ ĐỊNH), rủi ro phát hiện thêm ngoài dự kiến, đề xuất cho Phase sau.)_
+
+- (chưa có)

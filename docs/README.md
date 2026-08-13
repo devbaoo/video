@@ -3,12 +3,16 @@
 Thư mục này chứa plan implementation **chi tiết, tự đầy đủ ngữ cảnh** cho từng Phase, để có thể mở một session Claude Code mới (không có lịch sử conversation cũ) và tiếp tục code ngay.
 
 **Cách dùng khi bắt đầu 1 Phase mới ở session/máy khác:**
-1. Đọc [`../PLAN.md`](../PLAN.md) mục 0-3 để nắm tech stack + data model tổng quan (không cần đọc phần chi tiết từng Phase trong đó nữa — đã chuyển hết vào đây).
-2. Đọc file `phase-N-*.md` tương ứng — mỗi file có đủ: file cần tạo, signature, thứ tự làm, test cần viết, lệnh verify.
-3. Đọc [`../CHANGELOG.md`](../CHANGELOG.md) để biết Phase nào đã xong.
-4. Chạy lệnh "Verify trước khi bắt đầu" ở đầu mỗi file phase để chắc chắn Phase trước đó vẫn pass trên máy hiện tại.
+1. Đọc [`../CLAUDE.md`](../CLAUDE.md) trước tiên — quy tắc bắt buộc (không tự suy đoán yêu cầu, cập nhật doc khi thực tế khác plan, ghi nhật ký liên tục, không báo "xong" khi chưa verify thật...). File này tự động load mỗi session, nhưng đọc lại kỹ trước khi bắt đầu Phase mới.
+2. Đọc [`../PLAN.md`](../PLAN.md) mục 0-3 để nắm tech stack + data model tổng quan (không cần đọc phần chi tiết từng Phase trong đó nữa — đã chuyển hết vào đây).
+3. Đọc file `phase-N-*.md` tương ứng **toàn bộ**, kể cả 2 mục cuối "Nhật ký triển khai thực tế" / "Vấn đề tồn đọng" nếu đã có nội dung (Phase có thể đã làm dở ở session trước).
+4. Đọc [`../CHANGELOG.md`](../CHANGELOG.md) để biết Phase nào đã xong.
+5. Chạy lệnh "Verify trước khi bắt đầu" ở đầu mỗi file phase để chắc chắn Phase trước đó vẫn pass trên máy hiện tại.
 
-**Nguyên tắc bắt buộc** (nhắc lại từ yêu cầu gốc của khách hàng):
+**Nguyên tắc bắt buộc** (chi tiết đầy đủ ở [`../CLAUDE.md`](../CLAUDE.md), tóm tắt lại đây):
+- Không tự suy đoán khi yêu cầu chưa rõ — hỏi người dùng, hoặc ghi rõ `⚠️ GIẢ ĐỊNH — CẦN XÁC NHẬN` vào phase doc nếu không thể hỏi ngay.
+- Thực tế khác plan → sửa lại chính `docs/phase-N-*.md`, không chỉ sửa code ngầm.
+- Ghi "Nhật ký triển khai thực tế" liên tục trong lúc code, không dồn đến cuối Phase.
 - Chỉ chuyển Phase tiếp theo khi Phase hiện tại có test đầy đủ và **pass thật** (chạy lệnh thật, không suy đoán).
 - Mỗi Phase xong phải cập nhật `CHANGELOG.md` + tick checklist "Definition of Done" ở cuối file phase tương ứng.
 - Test gọi API/service ngoài tốn phí → đánh dấu `@pytest.mark.smoke`, không chạy mặc định trong CI.

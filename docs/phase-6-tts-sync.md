@@ -302,3 +302,15 @@ cd backend
 - [ ] Nghe thử thủ công `narration.wav` + video mixed — giọng đọc không bị "robot hoá" quá mức ở các dòng có atempo (nghe bằng tai, ghi nhận chủ quan vào báo cáo).
 - [ ] Đã thực nghiệm và ghi lại vào code comment/CHANGELOG: `edge-tts` `rate=X%` thực tế làm audio ngắn/dài đi bao nhiêu % so với X (map ratio→rate% có tuyến tính đủ tốt không, hay cần hiệu chỉnh hệ số) — đây là câu hỏi mở đã ghi trong `PLAN.md`.
 - [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
+
+## Nhật ký triển khai thực tế
+
+_(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã làm/quyết định đáng chú ý. Không dồn đến cuối Phase mới ghi.)_
+
+- (chưa có)
+
+## Vấn đề tồn đọng / Sai khác so với plan
+
+_(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả định chưa xác nhận (đánh dấu ⚠️ GIẢ ĐỊNH), rủi ro phát hiện thêm ngoài dự kiến, đề xuất cho Phase sau. Đặc biệt: kết quả thực nghiệm map `ratio`→`rate%` của edge-tts — xem "Câu hỏi còn mở" trong `PLAN.md` — ghi kết quả cụ thể vào đây khi có.)_
+
+- (chưa có)

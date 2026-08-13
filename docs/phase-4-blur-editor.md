@@ -251,3 +251,15 @@ npm run dev   # test tay: vẽ 1 vùng blur, kéo, thêm keyframe, lưu, render,
 - [ ] Frontend: vẽ/kéo/resize rectangle, thêm ≥2 keyframe, lưu, gọi render thành công qua UI thật (test tay, ghi lại kết quả vào báo cáo).
 - [ ] Đã thử render clip dài hơn (~30s-1 phút) với ≥2 vùng blur để đánh giá hiệu năng filter graph — ghi nhận thời gian render vào `CHANGELOG.md`, quyết định có cần chuyển chiến lược "segment+concat" hay chưa.
 - [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
+
+## Nhật ký triển khai thực tế
+
+_(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã làm/quyết định đáng chú ý. Không dồn đến cuối Phase mới ghi.)_
+
+- (chưa có)
+
+## Vấn đề tồn đọng / Sai khác so với plan
+
+_(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả định chưa xác nhận (đánh dấu ⚠️ GIẢ ĐỊNH), rủi ro phát hiện thêm ngoài dự kiến, đề xuất cho Phase sau.)_
+
+- (chưa có)

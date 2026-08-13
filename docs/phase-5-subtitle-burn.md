@@ -215,3 +215,15 @@ cd backend
 - [ ] Integration test render thật pass (yêu cầu đã có font bundle).
 - [ ] Test tay: burn 1 video thật có subtitle tiếng Việt đủ dấu (ă, â, ê, ô, ơ, ư, đ...) → xem bằng mắt trong video output, không bị lỗi ô vuông/mất dấu.
 - [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
+
+## Nhật ký triển khai thực tế
+
+_(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã làm/quyết định đáng chú ý. Không dồn đến cuối Phase mới ghi.)_
+
+- (chưa có)
+
+## Vấn đề tồn đọng / Sai khác so với plan
+
+_(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả định chưa xác nhận (đánh dấu ⚠️ GIẢ ĐỊNH), rủi ro phát hiện thêm ngoài dự kiến, đề xuất cho Phase sau.)_
+
+- (chưa có)

@@ -382,3 +382,15 @@ Test WebSocket thủ công: chạy `uvicorn app.main:app --reload`, tạo projec
 - [ ] `Job.error_message` luôn có nội dung rõ ràng khi tất cả adapter fail (verify bằng cách tạm sửa URL Bilibili thành domain sai để test thủ công qua API thật).
 - [ ] Cookie file (nếu có) không xuất hiện trong bất kỳ log nào (`grep -ri cookie` trên log output khi chạy download thật).
 - [ ] `CHANGELOG.md` cập nhật mục Phase 1, `docs/README.md` tick trạng thái.
+
+## Nhật ký triển khai thực tế
+
+_(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã làm/quyết định đáng chú ý. Không dồn đến cuối Phase mới ghi.)_
+
+- (chưa có)
+
+## Vấn đề tồn đọng / Sai khác so với plan
+
+_(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả định chưa xác nhận (đánh dấu ⚠️ GIẢ ĐỊNH), rủi ro phát hiện thêm ngoài dự kiến, đề xuất cho Phase sau.)_
+
+- (chưa có)

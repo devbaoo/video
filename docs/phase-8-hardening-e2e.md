@@ -158,3 +158,15 @@ npx playwright test
 - [ ] `TESTING.md`, `USER_GUIDE.md`, `DEPLOYMENT.md` đã viết đủ nội dung thật (không còn khung sườn), đã tự thực hành theo `DEPLOYMENT.md` trên 1 máy sạch (hoặc VM) để xác nhận hướng dẫn đúng.
 - [ ] Security review checklist tick đủ, không có phát hiện nào chưa xử lý.
 - [ ] `CHANGELOG.md` + `docs/README.md` cập nhật — đánh dấu dự án sẵn sàng bàn giao.
+
+## Nhật ký triển khai thực tế
+
+_(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã làm/quyết định đáng chú ý. Không dồn đến cuối Phase mới ghi. Nhớ ghi số liệu performance test video dài vào đây.)_
+
+- (chưa có)
+
+## Vấn đề tồn đọng / Sai khác so với plan
+
+_(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả định chưa xác nhận (đánh dấu ⚠️ GIẢ ĐỊNH), rủi ro phát hiện thêm ngoài dự kiến.)_
+
+- (chưa có)

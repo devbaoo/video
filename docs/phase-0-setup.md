@@ -91,3 +91,14 @@ docker exec video-localization-redis redis-cli ping   # phải trả PONG
 ```
 
 Nếu venv/`node_modules` chưa có (máy mới hoàn toàn): `python -m venv backend/.venv` rồi cài lại `requirements.txt`; `cd frontend && npm install`.
+
+## Nhật ký triển khai thực tế
+
+- 2026-08-13: Máy dev chưa có Python thật (chỉ có Microsoft Store alias) → cài Python 3.11.9 qua `winget install Python.Python.3.11`. Docker Desktop cài sẵn nhưng daemon chưa chạy → phải tự mở app (`Start-Process "Docker Desktop.exe"`) rồi chờ daemon sẵn sàng trước khi `docker compose up`.
+- 2026-08-13: Tailwind cài được là v4 (không phải v3 như lúc viết `PLAN.md` giả định ngầm) → dùng plugin `@tailwindcss/vite` + `@import "tailwindcss";` trong CSS, KHÔNG cần `postcss.config`/`tailwind.config.js` kiểu v3. Đã cập nhật đúng trong `vite.config.ts` thực tế.
+- 2026-08-13: Toàn bộ 53 file Phase 0 đã commit (`ea32eec`), backend `pytest` 2/2 pass, frontend `vitest` 1/1 pass + build sạch, Redis container healthy.
+
+## Vấn đề tồn đọng / Sai khác so với plan
+
+- Máy dev nằm sau proxy SSL-inspection công ty (cert self-signed) → `pip install` mặc định bị `CERTIFICATE_VERIFY_FAILED`. Workaround: thêm `--trusted-host pypi.org --trusted-host files.pythonhosted.org` cho mọi lệnh `pip install` (đã ghi vào `README.md` và `docs/phase-0-setup.md` mục quy ước). npm không bị ảnh hưởng bởi proxy này.
+- CI workflow (`.github/workflows/ci.yml`) đã viết nhưng **chưa từng chạy thật trên GitHub** — repo mới chỉ có commit local, chưa push lên remote. Cần push + kiểm tra CI thật chạy pass trước khi coi CI là "đã verify" (hiện tại chỉ mới verify các lệnh tương đương chạy local).

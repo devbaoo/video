@@ -258,3 +258,15 @@ OPENROUTER_API_KEY=sk-... ./.venv/Scripts/python.exe -m pytest -v -m smoke
 - [ ] Re-run `translate_subtitle_track` lần 2 trên cùng input → 0 API call mới (toàn bộ lấy từ cache) — verify bằng cách đếm `client.chat.completions.create.call_count == 0` ở lần 2 trong 1 test riêng.
 - [ ] Edit tay 1 dòng qua `PATCH .../lines/{index}` không đụng tới các dòng khác, không gọi LLM.
 - [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
+
+## Nhật ký triển khai thực tế
+
+_(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã làm/quyết định đáng chú ý. Không dồn đến cuối Phase mới ghi.)_
+
+- (chưa có)
+
+## Vấn đề tồn đọng / Sai khác so với plan
+
+_(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả định chưa xác nhận (đánh dấu ⚠️ GIẢ ĐỊNH), rủi ro phát hiện thêm ngoài dự kiến, đề xuất cho Phase sau.)_
+
+- (chưa có)
