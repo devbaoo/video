@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     translation_context_size: int = 2
     translation_max_retries: int = 1
 
+    subtitle_fonts_dir: str = "./assets/fonts"
+    subtitle_default_font: str = "Noto Sans"
+
 
 @lru_cache
 def get_settings() -> Settings:

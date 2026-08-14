@@ -13,6 +13,7 @@ celery_app = Celery(
         "app.tasks.transcribe_tasks",
         "app.tasks.translate_tasks",
         "app.tasks.blur_tasks",
+        "app.tasks.subtitle_burn_tasks",
     ],
 )
 

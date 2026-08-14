@@ -108,6 +108,7 @@ def escape_ffmpeg_filter_path(path: Path) -> str:
     p = str(path.resolve()).replace("\\", "/")
     return p.replace(":", "\\:")
 ```
+⚠️ Chỉ backslash-escape `:` là **chưa đủ** khi build chuỗi `-vf` — xem mục "Nhật ký triển khai thực tế" 2026-08-14 (bug filterchain parse) để biết vì sao phải bọc thêm dấu nháy đơn `'...'` quanh mỗi giá trị path tại nơi ghép chuỗi `-vf` (không sửa trong hàm này).
 
 ### 4. `app/subtitle/ass_converter.py`
 
@@ -167,7 +168,7 @@ def burn_subtitle(episode_id: int, vi_track_id: int, style: SubtitleStyleConfig,
     out_path = get_episode_dir(episode_id) / "burned_video.mp4"
 
     run_ffmpeg(
-        ["-i", str(raw_video.file_path), "-vf", f"ass=filename={ass_escaped}:fontsdir={fonts_dir}",
+        ["-i", str(raw_video.file_path), "-vf", f"ass=filename='{ass_escaped}':fontsdir='{fonts_dir}'",
          "-c:a", "copy", str(out_path)],
         total_duration_seconds=metadata.duration_seconds,
         on_progress=lambda p: _update_job_progress(db, job_id, p),
@@ -223,20 +224,35 @@ npm run build             # build production, TypeScript strict phải sạch
 
 ## Definition of Done
 
-- [ ] Unit test `.ass` style parse lại khớp 100% với config đã truyền cho ≥3 bộ config khác nhau.
-- [ ] Integration test render thật pass (yêu cầu đã có font bundle).
-- [ ] Test tay: burn 1 video thật có subtitle tiếng Việt đủ dấu (ă, â, ê, ô, ơ, ư, đ...) → xem bằng mắt trong video output, không bị lỗi ô vuông/mất dấu.
-- [ ] Frontend: `npm test -- --run` + `npm run build` pass thật; form style + preview tĩnh hoạt động đúng, nút Burn theo dõi qua `JobProgress`.
-- [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
+- [x] Unit test `.ass` style parse lại khớp 100% với config đã truyền cho ≥3 bộ config khác nhau.
+- [x] Integration test render thật pass — **3 passed thật** (font bundle đã có + bug filterchain parse đã fix, xem nhật ký 2026-08-14).
+- [x] Test tay: burn 1 video thật có subtitle tiếng Việt đủ dấu (ă, â, ê, ô, ơ, ư, đ...) → xem bằng mắt trong video output, không bị lỗi ô vuông/mất dấu — **đã làm, xác nhận PASS qua Read tool xem ảnh frame extract từ video output thật**.
+- [x] Frontend: `npm test -- --run` + `npm run build` pass thật; form style + preview tĩnh hoạt động đúng, nút Burn theo dõi qua `JobProgress`.
+- [x] `CHANGELOG.md` + `docs/README.md` cập nhật.
 
 ## Nhật ký triển khai thực tế
 
 _(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã làm/quyết định đáng chú ý. Không dồn đến cuối Phase mới ghi.)_
 
-- (chưa có)
+- 2026-08-14: Cài `pysubs2==1.7.3` vào `backend/.venv` qua proxy công ty (`--trusted-host pypi.org --trusted-host files.pythonhosted.org`), thêm vào `requirements.txt` sau `numpy`.
+- 2026-08-14: Implement xong toàn bộ backend (`subtitle_style.py`, `word_wrap.py`, `path_escape.py`, `ass_converter.py`, `subtitle_burn_service.py`, `subtitle_burn_tasks.py`, `api/subtitle_burn.py`) đúng theo pseudocode trong doc, wire vào `main.py` + `celery_app.py` (task phải nằm trong `include=[...]` — bài học từ Phase 4).
+- 2026-08-14: **Sai khác so với plan** — `ALIGNMENT_MAP` trong plan dùng plain int (`{"bottom": 2, "top": 8, "middle": 5}`), nhưng gán `style.alignment` bằng plain int khiến `pysubs2` bắn `DeprecationWarning` ("should be an Alignment instance"). Kiểm tra trực tiếp API `pysubs2.Alignment` (enum: `BOTTOM_CENTER=2`, `MIDDLE_CENTER=5`, `TOP_CENTER=8`, khớp giá trị plan) → đổi `ALIGNMENT_MAP` sang dùng `pysubs2.Alignment.BOTTOM_CENTER`/`.TOP_CENTER`/`.MIDDLE_CENTER`. Đã cập nhật code thật (`app/subtitle/ass_converter.py`); plan pseudocode ở trên vẫn giữ nguyên plain-int cho dễ đọc nhưng ghi rõ deviation ở đây theo quy tắc #2 CLAUDE.md.
+- 2026-08-14: Viết xong `test_word_wrap.py` (3 test), `test_ass_converter.py` (parametrize 3 config + 2 test riêng cho PlayRes/warning count), `test_subtitle_burn_render.py` (parametrize 3 config, `skipif` khi thiếu font). Text mẫu trong `test_long_text_wraps_into_exactly_two_lines_without_cutting_words` phải chọn tay để khớp đúng 2 dòng ≤20 ký tự với thuật toán greedy wrap (câu đầu tiên thử ra 3 dòng thay vì 2 → đổi câu).
+- 2026-08-14: `cd backend && ./.venv/Scripts/python.exe -m pytest -v` → **81 passed, 3 skipped, 5 deselected** (baseline trước Phase 5 là 73 passed/5 deselected — không có regression). 3 test skip vì thiếu `backend/assets/fonts/NotoSans-Regular.ttf` (đúng theo thiết kế — xem mục Vấn đề tồn đọng).
+- 2026-08-14: Implement frontend: `api/subtitleBurn.ts` (type `SubtitleStyleConfig` khớp Pydantic, `DEFAULT_SUBTITLE_STYLE`, hàm `burnSubtitle`), `subtitle/SubtitleStylePreview.tsx` (preview tĩnh dùng CSS `text-stroke`/background xấp xỉ style thật, không gọi API — theo đúng pattern `BlurPreviewOverlay`), `subtitle/SubtitleBurnPanel.tsx` (form đầy đủ field của `SubtitleStyleConfig` + nút Burn + `JobProgress` tái sử dụng), wire vào `ProjectDetailPage.tsx` ngay sau `BlurEditor` trong nhánh `episode.status === 'ready'`. Panel tự ẩn (`return null`) khi episode chưa có subtitle track `vi`.
+- 2026-08-14: Viết test `api/subtitleBurn.test.ts`, `subtitle/SubtitleStylePreview.test.tsx`, `subtitle/SubtitleBurnPanel.test.tsx` (không có vi track → ẩn panel; burn với style mặc định → gọi đúng payload + hiện `JobProgress`; đổi style form → payload cập nhật đúng; lỗi API → hiện `Alert`).
+- 2026-08-14: `npm test -- --run` → **68 passed (18 test files)**, không regression. `npm run build` → `tsc -b && vite build` sạch, build production thành công (chỉ có warning chunk-size >500kB đã tồn tại từ trước, không liên quan Phase 5).
+- 2026-08-14: Người dùng cung cấp font (`C:\Users\ADMIN\Downloads\Noto_Sans.zip`) → giải nén `static/NotoSans-Regular.ttf` (629024 bytes) vào `backend/assets/fonts/NotoSans-Regular.ttf`. Chạy lại `test_subtitle_burn_render.py` lần đầu với font thật (trước đó luôn skip) → **cả 3 test FAIL** (không phải skip) với lỗi ffmpeg thật: `[AVFilterGraph] No option name near '...sample.ass:fontsdir=C:/...'`, `Error parsing filterchain 'ass=filename=C\:/.../sample.ass:fontsdir=C\:/.../fonts'`.
+- 2026-08-14: **Bug thật phát hiện lần đầu khi ffmpeg thật sự chạy `ass` filter** (trước đó luôn bị `pytest.skip` che mất, chưa từng chạy thật). Root cause: chỉ backslash-escape dấu `:` trong path (`C\:/...`) là **không đủ** để ffmpeg filtergraph parser (libavfilter) phân tách đúng 2 option `filename=...:fontsdir=...` khi cả 2 giá trị đều chứa ký tự `:` đã escape — parser bị lẫn lộn ranh giới giữa 2 option. Đã reproduce trực tiếp bằng script gọi `subprocess.run` y hệt code thật (loại trừ khả năng do Git Bash/MSYS mangle argv) → xác nhận lỗi xảy ra kể cả khi gọi thẳng từ Python, không phải do lớp shell nào khác. Fix: bọc thêm dấu nháy đơn quanh mỗi giá trị đã escape: `ass=filename='C\:/...':fontsdir='C\:/...'` (giữ nguyên backslash-escape bên trong, nháy đơn báo cho parser biết ranh giới giá trị) → test PASS ngay. Đã sửa `app/services/subtitle_burn_service.py` (dòng build `-vf`) và `tests/integration/test_subtitle_burn_render.py` (test tự build `-vf` riêng, không gọi qua service, nên phải sửa cả 2 nơi). `app/subtitle/path_escape.py` giữ nguyên không đổi — vấn đề nằm ở nơi ghép chuỗi `-vf`, không phải ở hàm escape.
+- 2026-08-14: `pytest tests/integration/test_subtitle_burn_render.py -v` → **3 passed** (thật, không skip). Full suite: `84 passed, 5 deselected` (trước đó 81 passed/3 skipped/5 deselected — 3 test skip trước đây giờ chạy thật và pass, không regression).
+- 2026-08-14: Test tay burn video thật với 2 dòng phụ đề tiếng Việt đủ dấu (`Xin chào các bạn, hôm nay trời đẹp quá` / `Ăn ở đầy đủ, ương ngạnh, ơn nghĩa, ưu tiên, đủng đỉnh` — cố tình chọn câu phủ hầu hết nguyên âm có dấu: ă, â, ê, ô, ơ, ư, đ, và các dấu thanh ạ/ữ/ơn/ỉnh), style `background_box=True`. Extract frame bằng ffmpeg tại 2 mốc thời gian, xem trực tiếp bằng mắt qua Read tool (ảnh PNG) → **chữ hiển thị đúng 100%, không mất dấu, không ô vuông/tofu, background box + vị trí bottom đúng như config**. Xoá toàn bộ script/file tạm sau khi xong (`_manual_burn_test.py`, `_manual_burn_tmp/`).
 
 ## Vấn đề tồn đọng / Sai khác so với plan
 
 _(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả định chưa xác nhận (đánh dấu ⚠️ GIẢ ĐỊNH), rủi ro phát hiện thêm ngoài dự kiến, đề xuất cho Phase sau.)_
 
-- (chưa có)
+- ✅ **Đã giải quyết** — Thiếu font bundle: người dùng cung cấp `Noto_Sans.zip` (2026-08-14), đã giải nén `NotoSans-Regular.ttf` vào đúng đường dẫn.
+- ✅ **Đã giải quyết** — Bug ffmpeg filterchain parse (`No option name near ...`) phát hiện ngay khi font có thật và integration test chạy thật lần đầu: chỉ backslash-escape `:` trong path là không đủ khi ghép 2 option `filename=...:fontsdir=...` trong cùng chuỗi `-vf`; phải bọc thêm dấu nháy đơn quanh mỗi giá trị (`ass=filename='C\:/...':fontsdir='C\:/...'`). Đã sửa `subtitle_burn_service.py` + test file. Chi tiết root cause/cách reproduce: xem nhật ký 2026-08-14. **Đây là sai khác thật so với plan gốc** (pseudocode trong mục "5. `app/services/subtitle_burn_service.py`" ở trên đã cập nhật khớp code thật).
+- ✅ **Đã giải quyết** — Test tay burn video thật với phụ đề tiếng Việt đủ dấu: PASS, xem chi tiết nhật ký 2026-08-14.
+- ⚠️ GIẢ ĐỊNH — CẦN XÁC NHẬN: `ALIGNMENT_MAP` đổi từ plain int (plan) sang `pysubs2.Alignment` enum (lý do: tránh `DeprecationWarning`, xem nhật ký 2026-08-14 ở trên) — hành vi/giá trị số không đổi, chỉ đổi kiểu dữ liệu Python nội bộ, không ảnh hưởng output `.ass`/UX.
+- Toàn bộ Definition of Done đã tick đủ, có bằng chứng thật (pytest/npm log + xem ảnh frame extract thật). Phase 5 coi như **Done hoàn toàn**.

@@ -7,6 +7,7 @@ from app.api.frames import router as frames_router
 from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
 from app.api.projects import router as projects_router
+from app.api.subtitle_burn import router as subtitle_burn_router
 from app.api.subtitles import router as subtitles_router
 from app.api.translations import router as translations_router
 from app.api.videos import router as videos_router
@@ -34,3 +35,4 @@ app.include_router(websocket_router)
 app.include_router(blur_regions_router)
 app.include_router(frames_router)
 app.include_router(videos_router)
+app.include_router(subtitle_burn_router)

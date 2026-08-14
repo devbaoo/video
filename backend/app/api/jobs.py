@@ -19,6 +19,9 @@ router = APIRouter()
 # số, TranslationCache đã lưu các dòng dịch trước đó nên chỉ dịch phần còn thiếu (idempotent).
 # BLUR_RENDER (Phase 4) đủ điều kiện nằm trong map này vì render_blur_task chỉ cần
 # (episode_id, job_id) — regions đọc lại từ DB theo episode_id, không cần tham số riêng.
+# SUBTITLE_BURN (Phase 5) KHÔNG nằm trong map này với lý do giống TRANSLATE:
+# burn_subtitle_task cần thêm vi_track_id/style không tái tạo được chỉ từ episode_id+job_id —
+# job fail thì user bấm lại nút "Burn" (POST /episodes/{id}/subtitle-burn) với style đang chọn.
 JOB_TYPE_TASKS = {
     JobType.DOWNLOAD: download_episode_task,
     JobType.TRANSCRIBE: transcribe_episode_task,

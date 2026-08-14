@@ -5,6 +5,7 @@ import { retryJob } from '@/api/jobs'
 import { importSubtitle, listSubtitles, transcribeEpisode, type SubtitleLine } from '@/api/subtitles'
 import { translateTrack, updateSubtitleLine } from '@/api/translations'
 import { BlurEditor } from '@/editor/BlurEditor'
+import { SubtitleBurnPanel } from '@/subtitle/SubtitleBurnPanel'
 import { JobProgress } from '@/components/JobProgress'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -455,6 +456,8 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
                   ) : null}
 
                   {episode.status === 'ready' ? <BlurEditor episode={episode} /> : null}
+
+                  {episode.status === 'ready' ? <SubtitleBurnPanel episode={episode} /> : null}
                 </CardContent>
               </Card>
             )
