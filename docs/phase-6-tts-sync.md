@@ -13,8 +13,9 @@ Sinh audio thuyết minh Việt từng dòng từ `.srt` Việt (Phase 3), đồ
 ## Cài thêm dependency
 
 ```
-edge-tts==6.1.19
+edge-tts==7.2.8
 ```
+(Bản `6.1.19` ghi ban đầu bị Microsoft từ chối handshake `403` — token auth cũ; đã nâng lên `7.2.8`. Xem "Nhật ký triển khai thực tế".)
 (ffmpeg `atempo` filter đã có sẵn từ ffmpeg cài ở Phase 1 — không cần cài thêm gì cho time-stretch.)
 
 ## Nhắc lại chiến lược đã chốt (xem `PLAN.md` để hiểu rationale đầy đủ) — đây là spec để code theo
@@ -31,7 +32,7 @@ ATEMPO_MAX_ADDITIONAL = 0.15        # atempo bổ sung tối đa ±15% sau khi �
 2. Generate audio với `rate_percent=0` (qua cache nếu đã có) → đo `actual_duration` bằng ffprobe.
 3. `ratio = target_duration / actual_duration`.
 4. Nếu `ratio` trong `[1-SYNC_OK_TOLERANCE, 1+SYNC_OK_TOLERANCE]` → **xong**, dùng audio này nguyên bản.
-5. Ngược lại: tính `rate_percent = clip(round((ratio - 1) * 100), -RATE_ADJUST_MAX_PERCENT, RATE_ADJUST_MAX_PERCENT)`, generate lại (qua cache) với rate này → đo lại `actual_duration_2`, `ratio_2 = target_duration / actual_duration_2`.
+5. Ngược lại: tính `rate_percent = clip(round((actual_duration / target_duration - 1) * 100), -RATE_ADJUST_MAX_PERCENT, RATE_ADJUST_MAX_PERCENT)`, generate lại (qua cache) với rate này → đo lại `actual_duration_2`, `ratio_2 = target_duration / actual_duration_2`. **Chú ý DẤU**: audio dài hơn khung (`actual_duration > target`) → cần đọc NHANH hơn → rate DƯƠNG. Dùng `actual_duration/target - 1` (KHÔNG dùng `ratio - 1 = target/actual - 1` → ngược dấu; đã từng là bug, xem "Nhật ký").
 6. Nếu `ratio_2` trong ngưỡng OK → **xong**, dùng audio rate đã điều chỉnh.
 7. Ngược lại: tính `atempo_factor = actual_duration_2 / target_duration` (atempo > 1 = tăng tốc/rút ngắn). Nếu `atempo_factor` trong `[1-ATEMPO_MAX_ADDITIONAL, 1+ATEMPO_MAX_ADDITIONAL]` → áp `atempo` bằng ffmpeg lên audio đã rate-adjust → **xong**.
 8. Ngược lại (vẫn lệch sau cả rate+atempo tối đa): thử "mượn" khoảng lặng dòng kế tiếp — `available_slack = next_line.start_seconds - line.end_seconds` (0 nếu là dòng cuối). Nếu `available_slack > 0`: tính lại với `target_duration_extended = target_duration + min(available_slack, phần_còn_thiếu)`, lặp lại bước 7 (chỉ atempo, KHÔNG rate lại) với target mới.
@@ -161,7 +162,8 @@ def sync_line(line: SrtLine, next_line: SrtLine | None, voice: str, episode_id: 
     if 1 - SYNC_OK_TOLERANCE <= ratio <= 1 + SYNC_OK_TOLERANCE:
         return LineSyncResult(line.index, path0, line.start.total_seconds(), dur0, 0, 1.0, False, None)
 
-    rate_percent = int(max(-RATE_ADJUST_MAX_PERCENT, min(RATE_ADJUST_MAX_PERCENT, round((ratio - 1) * 100))))
+    # DẤU: audio dài hơn khung (dur0 > target) -> đọc nhanh hơn -> rate DƯƠNG. Dùng dur0/target - 1.
+    rate_percent = int(max(-RATE_ADJUST_MAX_PERCENT, min(RATE_ADJUST_MAX_PERCENT, round((dur0 / target_duration - 1) * 100))))
     path1, dur1 = get_or_synthesize(line.text, voice, rate_percent, episode_id, line.index, db)
     ratio2 = target_duration / dur1
 
@@ -308,21 +310,57 @@ npm run build             # build production, TypeScript strict phải sạch
 
 ## Definition của Done
 
-- [ ] `test_sync_adjuster.py` cover đủ 5 case (A-E) + test riêng công thức atempo, pass.
-- [ ] Smoke test full pipeline đo lệch thật trong ±200ms cho các dòng không warning.
-- [ ] Nghe thử thủ công `narration.wav` + video mixed — giọng đọc không bị "robot hoá" quá mức ở các dòng có atempo (nghe bằng tai, ghi nhận chủ quan vào báo cáo).
-- [ ] Đã thực nghiệm và ghi lại vào code comment/CHANGELOG: `edge-tts` `rate=X%` thực tế làm audio ngắn/dài đi bao nhiêu % so với X (map ratio→rate% có tuyến tính đủ tốt không, hay cần hiệu chỉnh hệ số) — đây là câu hỏi mở đã ghi trong `PLAN.md`.
-- [ ] Frontend: `npm test -- --run` + `npm run build` pass thật; nút Generate theo dõi qua `JobProgress`, Preview phát audio đúng dòng đã chọn.
-- [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
+- [x] `test_sync_adjuster.py` cover đủ 5 case (A-E) + test công thức atempo + 2 test regression DẤU rate-adjust → **9 test pass** (`pytest -q tests/unit/test_sync_adjuster.py`).
+- [x] Smoke test full pipeline đo lệch thật trong ±200ms cho các dòng không warning → **11/12 dòng lệch 0ms** (intended == actual), 1 dòng cố ý quá chật (line 4) rơi vào warning. `pytest -m smoke` = 2 passed.
+- [ ] ⚠️ **CHƯA verify được (môi trường headless không phát được audio)** — nghe thử thủ công `narration.wav` + video mixed để đánh giá "robot hoá". `narration.wav` đã được sinh thật trong smoke test; cần người dùng nghe bằng tai và xác nhận chủ quan. Xem "Vấn đề tồn đọng".
+- [x] Đã thực nghiệm + ghi lại map `edge-tts rate=X% → độ dài audio` (xem "Vấn đề tồn đọng" + CHANGELOG). Kết luận: phi tuyến & bất đối xứng, công thức rate thô không chính xác tuyệt đối nhưng bước atempo bù chính xác phần dư → drift cuối = 0ms.
+- [x] Frontend: `npm test -- --run` (75 passed) + `npm run build` (tsc strict sạch) pass thật; nút Generate theo dõi qua `JobProgress`, Preview phát audio đúng dòng đã chọn.
+- [x] `CHANGELOG.md` + `docs/README.md` cập nhật.
 
 ## Nhật ký triển khai thực tế
 
 _(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã làm/quyết định đáng chú ý. Không dồn đến cuối Phase mới ghi.)_
 
-- (chưa có)
+- **2026-08-14** — Tạo `TtsCache` model + migration `f66cdd6dd564` (upgrade head OK). Settings thêm `tts_default_voice`, `tts_available_voices`, `narration_background_volume`.
+- **2026-08-14** — `audio_probe.probe_audio_duration` dùng `ffprobe -show_format` (`format.duration`), tách khỏi `media_probe` (video) để dùng cho file audio thuần.
+- **2026-08-14** — `sync_adjuster`: `SrtLine` = alias `TranscriptionSegment` (float `.start_seconds/.end_seconds`), **KHÁC** pseudocode phase doc gốc dùng `timedelta`. Lý do: codebase Phase 3 đã chuẩn hoá về `TranscriptionSegment` float — không tạo type mới cho riêng Phase 6. Đã sửa doc theo (mục sync_line dùng `.start_seconds`).
+- **2026-08-14** — `audio_muxer`: tách `build_narration_filter_complex()` thuần (chỉ dựng chuỗi filter) khỏi phần chạy ffmpeg để unit-test string, theo đúng pattern `blur_filter_builder` Phase 4. `volume={n}` bù biên độ sau `amix` (amix chia biên độ theo số input bất kể overlap).
+- **2026-08-14** — `tts_service.generate_narration`: quyết định **chỉ tạo track narration độc lập** (`NARRATION_AUDIO` asset), KHÔNG trộn với video ở Phase 6. Việc trộn (`mix_with_background`, keep_low/mute) để dành cho Phase 7 exporter — đã viết sẵn hàm `mix_with_background` nhưng không gọi ở Phase này. Job vẫn SUCCESS kể cả khi có `sync_warning` (warning không phải lỗi cứng, ghi vào `metadata_json`).
+- **2026-08-14** — ⚠️ **PLAN vs THỰC TẾ (edge-tts version)**: `edge-tts==6.1.19` (bản ghi trong phase doc) bị Microsoft từ chối handshake `403 WSServerHandshakeError` (token Sec-MS-GEC cũ). Nâng lên **`edge-tts==7.2.8`** → hết lỗi. Đã cập nhật `requirements.txt` + dòng "Cài thêm dependency" của doc này.
+- **2026-08-14** — edge-tts thỉnh thoảng trả `NoAudioReceived` cho 1 request hợp lệ khi bắn nhiều dòng liên tiếp (đo thực tế: 1/12 dòng lỗi lần đầu, retry thành công ngay). Thêm **retry bounded (3 lần, delay 0.6s)** vào `EdgeTtsSynthesizer.synthesize` chỉ cho `NoAudioReceived`. Đây là fix tối thiểu để smoke pipeline chạy ổn định (không đổi kiến trúc).
+- **2026-08-14** — 🐞 **BUG NGƯỢC DẤU rate-adjust (do smoke test thật phát hiện)**: công thức cũ `rate = round((ratio-1)*100)` với `ratio = target/dur0` cho rate **ngược hướng** (audio dài hơn khung → lại đọc chậm hơn → dài thêm). Unit test mock không bắt được (trả duration cố định bất kể rate). Sửa thành `round((dur0/target - 1)*100)` (audio dài hơn khung → rate DƯƠNG → đọc nhanh → ngắn lại). Sau khi sửa: 11/12 dòng smoke lệch **0ms**. Thêm 2 unit test regression khẳng định DẤU rate theo chiều dài audio.
+- **2026-08-14** — Fixture `tts_sample_vi.srt` canh lại khung thời gian ≈ 0.9–1.0× độ dài đọc thật (đo bằng edge-tts) để đa số dòng khớp thẳng khung gốc; giữ 1 dòng (line 4) cố ý quá chật để test nhánh warning end-to-end. Trước đó mọi dòng đều warning → assertion drift bị bỏ qua (pass giả). Smoke test đổi cách đo: so audio thật với `r.duration_seconds` (độ dài THUẬT TOÁN nhắm tới, = khung gốc trừ khi mượn slack) thay vì luôn so khung gốc.
+- **2026-08-14** — Frontend: `api/tts.ts` (`generateTts`, `previewTtsLine` trả blob), `tts/TtsPanel.tsx` (select giọng + Generate qua `JobProgress` + Preview từng dòng bằng `<audio controls>` + `URL.createObjectURL`), wire vào `ProjectDetailPage` cạnh `SubtitleBurnPanel` (gate `status==='ready'`). FE 75 test pass, build sạch.
 
 ## Vấn đề tồn đọng / Sai khác so với plan
 
 _(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả định chưa xác nhận (đánh dấu ⚠️ GIẢ ĐỊNH), rủi ro phát hiện thêm ngoài dự kiến, đề xuất cho Phase sau. Đặc biệt: kết quả thực nghiệm map `ratio`→`rate%` của edge-tts — xem "Câu hỏi còn mở" trong `PLAN.md` — ghi kết quả cụ thể vào đây khi có.)_
 
-- (chưa có)
+### Kết quả thực nghiệm map `edge-tts rate=X%` → độ dài audio (trả lời câu hỏi mở PLAN.md)
+
+Câu đo: `"Đây là một câu tiếng Việt dùng để đo tốc độ đọc của giọng thuyết minh."`, voice `vi-VN-HoaiMyNeural`, base `rate=0` = **4.224s**:
+
+| rate | duration | Δ so với base |
+|------|----------|---------------|
+| -30% | 6.024s   | **+42.6%**    |
+| -15% | 4.968s   | +17.6%        |
+| 0    | 4.224s   | 0             |
+| +15% | 3.672s   | -13.1%        |
+| +30% | 3.264s   | -22.7%        |
+
+**Kết luận**: quan hệ rate→độ dài **phi tuyến và bất đối xứng** (rate âm kéo dài mạnh hơn rate dương rút ngắn). Công thức `rate = round((dur0/target - 1)*100)` chỉ là xấp xỉ bậc 1 → thường lệch vài %, nhưng bước **atempo bù chính xác** phần dư (atempo là phép chia độ dài toán học) nên drift cuối cùng của các dòng không-warning = **0ms** (đo thật ở smoke test). Không cần bảng hiệu chỉnh hệ số phức tạp hơn — cascade rate→atempo đã đủ.
+
+### Đang chờ / cần người dùng
+
+- ⚠️ **Nghe thử `narration.wav` (DoD item chủ quan)** — môi trường chạy hiện tại là headless, không phát được audio nên **chưa tự verify được** chất lượng giọng/độ "robot hoá" ở dòng có atempo. File đã sinh thật (smoke test). **Cần người dùng nghe bằng tai** trên máy có loa và xác nhận. Các dòng atempo chỉ ±15% nên về lý thuyết ít méo tiếng, nhưng cần tai người xác nhận.
+
+### Sai khác so với plan đã ghi (đã sửa lại trong doc/code)
+
+- `edge-tts` `6.1.19` → **`7.2.8`** (403 handshake với bản cũ). Đã sửa `requirements.txt` + doc.
+- `SrtLine` dùng `TranscriptionSegment` (float giây) thay vì `timedelta` như pseudocode gốc.
+- Đã sửa bug ngược dấu công thức rate-adjust (chi tiết ở Nhật ký 2026-08-14).
+
+### Đề xuất cho Phase sau (Phase 7 — export/mux)
+
+- `mix_with_background(video, narration, mode, dest)` đã có sẵn trong `audio_muxer.py` (keep_low dùng `settings.narration_background_volume=0.15`, hoặc mute) — Phase 7 gọi hàm này để ghép narration vào video cuối, KHÔNG cần viết lại.
+- Narration track cố ý KHÔNG đệm im lặng tới hết độ dài video (kết ở dòng nói cuối). Khi mux ở Phase 7 dùng `duration=first` (lấy video làm mốc) để narration ngắn hơn vẫn khớp.

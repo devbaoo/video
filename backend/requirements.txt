@@ -17,6 +17,7 @@ anthropic==0.121.0
 Pillow==10.4.0
 numpy==2.1.1
 pysubs2==1.7.3
+edge-tts==7.2.8
 
 pytest==8.3.3
 pytest-asyncio==0.24.0

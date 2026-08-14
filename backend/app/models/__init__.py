@@ -6,6 +6,7 @@ from app.models.project import Project
 from app.models.subtitle_track import SubtitleTrack
 from app.models.thumbnail_template import ThumbnailTemplate
 from app.models.translation_cache import TranslationCache
+from app.models.tts_cache import TtsCache
 
 __all__ = [
     "AssetFile",
@@ -16,4 +17,5 @@ __all__ = [
     "SubtitleTrack",
     "ThumbnailTemplate",
     "TranslationCache",
+    "TtsCache",
 ]

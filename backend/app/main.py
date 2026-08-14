@@ -10,6 +10,7 @@ from app.api.projects import router as projects_router
 from app.api.subtitle_burn import router as subtitle_burn_router
 from app.api.subtitles import router as subtitles_router
 from app.api.translations import router as translations_router
+from app.api.tts import router as tts_router
 from app.api.videos import router as videos_router
 from app.api.websocket import router as websocket_router
 from app.core.config import get_settings
@@ -36,3 +37,4 @@ app.include_router(blur_regions_router)
 app.include_router(frames_router)
 app.include_router(videos_router)
 app.include_router(subtitle_burn_router)
+app.include_router(tts_router)

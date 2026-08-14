@@ -6,6 +6,7 @@ import { importSubtitle, listSubtitles, transcribeEpisode, type SubtitleLine } f
 import { translateTrack, updateSubtitleLine } from '@/api/translations'
 import { BlurEditor } from '@/editor/BlurEditor'
 import { SubtitleBurnPanel } from '@/subtitle/SubtitleBurnPanel'
+import { TtsPanel } from '@/tts/TtsPanel'
 import { JobProgress } from '@/components/JobProgress'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -458,6 +459,8 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
                   {episode.status === 'ready' ? <BlurEditor episode={episode} /> : null}
 
                   {episode.status === 'ready' ? <SubtitleBurnPanel episode={episode} /> : null}
+
+                  {episode.status === 'ready' ? <TtsPanel episode={episode} /> : null}
                 </CardContent>
               </Card>
             )
