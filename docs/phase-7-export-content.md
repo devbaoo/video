@@ -50,7 +50,16 @@ class ExportConfig(BaseModel):
     background_mode: Literal["keep_low", "mute"] = "keep_low"
     genre: str                        # dùng cho content generator + thumbnail prompt
     series_context: str | None = None  # mô tả ngắn series, dùng khi tạo thumbnail template mới
+    model: str                        # model LLM dùng cho content generator + thumbnail prompt generator
 ```
+
+> **Sai khác so với draft ban đầu**: draft gốc dùng hằng số `DEFAULT_CONTENT_MODEL` cứng trong code cho
+> content/thumbnail generator, không có field `model` trong `ExportConfig`. Đã xác nhận với người dùng
+> (2026-08-14): mọi chỗ gọi LLM khác trong codebase (`TranslateRequest.model` ở Phase 3, `voice` ở TTS
+> Phase 6) đều bắt buộc người dùng tự nhập qua request, không có default cứng — để nhất quán, thêm
+> field `model: str` (bắt buộc) vào `ExportConfig`, dùng chung cho cả `content_generator` lẫn
+> `thumbnail_prompt_generator`. Toàn bộ pseudocode bên dưới dùng `config.model` thay vì
+> `DEFAULT_CONTENT_MODEL`.
 
 ### 2. `app/export/exporter.py`
 
@@ -184,8 +193,14 @@ def run_export(episode_id: int, config: ExportConfig, job_id: int, db: Session):
 ### 6. API
 
 ```
-POST /episodes/{id}/export   ExportConfig  -> tạo Job(job_type=EXPORT), enqueue, trả {job_id}
-GET  /episodes/{id}/export-result           -> {final_video_path, title, description, thumbnail_prompt}
+POST /episodes/{id}/export       ExportConfig  -> tạo Job(job_type=EXPORT), enqueue, trả {job_id}
+GET  /episodes/{id}/export-result               -> {final_video_path, title, description, thumbnail_prompt}
+GET  /episodes/{id}/final-video                  -> stream file FINAL_VIDEO asset (giống GET /episodes/{id}/video
+                                                     ở Phase 1/videos.py) — CẦN THÊM, không có trong draft ban đầu:
+                                                     `final_video_path` trong ExportResult là đường dẫn filesystem
+                                                     server-side, browser không truy cập trực tiếp được, nên nút
+                                                     "tải video final" ở FE phải trỏ vào endpoint HTTP này (build
+                                                     từ episode_id), không dùng thẳng `final_video_path` làm href.
 ```
 
 ## Frontend
@@ -195,7 +210,7 @@ GET  /episodes/{id}/export-result           -> {final_video_path, title, descrip
 - **`frontend/src/api/export.ts`** — type `ExportConfig` khớp Pydantic model backend (`video_codec`, `video_bitrate`, `audio_bitrate`, `resolution`, `background_mode`, `genre`, `series_context`) và `ExportResult` (`{final_video_path, title, description, thumbnail_prompt}`); hàm `exportEpisode(episodeId, config)` (POST `.../export` → `{job_id}`), `getExportResult(episodeId)` (GET `.../export-result`).
 - Form `ExportConfig`: input cho từng field trên (codec/bitrate = select hoặc text, resolution = select preset, background_mode/genre/series_context = text/textarea).
 - Sau khi export xong (`JobProgress` terminal): hiển thị `title`/`description`/`thumbnail_prompt` generate được, cho phép edit trước khi lưu (input/textarea, chưa cần API lưu riêng nếu backend chưa có endpoint update — chỉ hiển thị + cho sửa tại chỗ theo đúng phạm vi API đã plan).
-- Nút "Export" gọi `exportEpisode`, theo dõi qua `JobProgress` (tái dùng) — khi terminal, gọi `getExportResult` hiển thị kết quả + link tải video final (`<a href={final_video_path} download>`).
+- Nút "Export" gọi `exportEpisode`, theo dõi qua `JobProgress` (tái dùng) — khi terminal, gọi `getExportResult` hiển thị kết quả + link tải video final trỏ vào `${API_BASE_URL}/episodes/{episodeId}/final-video` (KHÔNG dùng thẳng `final_video_path` — xem mục API phía trên).
 
 ## Test cần viết
 
@@ -232,20 +247,26 @@ npm run build             # build production, TypeScript strict phải sạch
 
 ## Definition of Done
 
-- [ ] Unit test asset selection + content generator + template reuse pass.
-- [ ] E2E smoke test render thật pass, file cuối có đủ video+audio.
-- [ ] Test tay tạo 2 "tập" cùng series qua API thật → xác nhận thumbnail prompt tập 2 giữ đúng style tập 1, chỉ đổi số tập.
-- [ ] Frontend: `npm test -- --run` + `npm run build` pass thật; form `ExportConfig` hoạt động, nút Export theo dõi qua `JobProgress`, hiển thị title/description/link tải video final khi xong.
-- [ ] `CHANGELOG.md` + `docs/README.md` cập nhật.
+- [x] Unit test asset selection + content generator + template reuse pass.
+- [x] E2E smoke test render thật pass, file cuối có đủ video+audio.
+- [ ] ⚠️ Test tay tạo 2 "tập" cùng series qua API thật → xác nhận thumbnail prompt tập 2 giữ đúng style tập 1, chỉ đổi số tập. **Chưa verify qua API thật** — xem "Vấn đề tồn đọng".
+- [x] Frontend: `npm test -- --run` + `npm run build` pass thật; form `ExportConfig` hoạt động, nút Export theo dõi qua `JobProgress`, hiển thị title/description/link tải video final khi xong.
+- [x] `CHANGELOG.md` + `docs/README.md` cập nhật.
 
 ## Nhật ký triển khai thực tế
 
 _(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã làm/quyết định đáng chú ý. Không dồn đến cuối Phase mới ghi.)_
 
-- (chưa có)
+- 2026-08-14: Backend hoàn chỉnh — `export/exporter.py` (`pick_best_video_asset` ưu tiên BURNED > BLURRED > RAW, `export_final_video` mux qua `mix_with_background` (Phase 6) nếu có `NARRATION_AUDIO` rồi encode qua `run_ffmpeg` dùng chung Phase 4/5/6), `export/content_generator.py` (`generate_title_description` — LLM JSON retry 2 lần, raise `ContentGenerationError` khi vẫn lỗi), `export/thumbnail_prompt_generator.py` (`get_or_create_thumbnail_prompt` — query `ThumbnailTemplate` theo `project_id`, tạo mới qua LLM chỉ khi chưa có, format lại `style_prompt + layout_description + "Episode N"` khi tái sử dụng — KHÔNG gọi LLM lần 2).
+- 2026-08-14: `services/export_service.py` (ban đầu tạo nhầm dưới `app/export/`, tự phát hiện qua đối chiếu lại "Cấu trúc file cần tạo" của doc này và di chuyển đúng sang `app/services/` trước khi chạy test nào) — orchestrate: mux+encode → lưu `AssetFile(FINAL_VIDEO)` → đọc `SubtitleTrack` VI mới nhất → gọi content_generator + thumbnail_prompt_generator → lưu `AssetFile(THUMBNAIL_PROMPT)` + gắn `title`/`description` vào `metadata_json` của `FINAL_VIDEO`. Luôn bắt exception và set `JobStatus.FAILED` (dùng lại pattern `_fail()` từ `tts_service.py`), không để job kẹt RUNNING.
+- 2026-08-14: `tasks/export_tasks.py` + `api/export.py` (`POST /episodes/{id}/export`, `GET /episodes/{id}/export-result`, `GET /episodes/{id}/final-video` — endpoint stream file cuối, thêm ngoài draft gốc của doc vì `final_video_path` là đường dẫn filesystem server-side, FE cần 1 endpoint HTTP để tải). Đăng ký router trong `main.py` + `app.tasks.export_tasks` vào `celery_app.py` `include=[...]`. Xác nhận qua đọc `api/jobs.py`: `EXPORT` KHÔNG thêm vào `JOB_TYPE_TASKS` (dict retry chung) — giống `TRANSLATE`/`SUBTITLE_BURN`/`TTS`, vì task cần thêm `config` (ExportConfig) không tái tạo được chỉ từ `episode_id`+`job_id`.
+- 2026-08-14: 9 unit test mới (`test_exporter_asset_selection.py` 4 test, `test_content_generator.py` 3 test, `test_thumbnail_template_reuse.py` 2 test) — pass ngay lần chạy đầu.
+- 2026-08-14: `tests/integration/test_export_e2e.py` (`@pytest.mark.smoke`) — pipeline thật: `testsrc`+`anullsrc` làm video giả lập, edge-tts thật qua `sync_line()`+`build_narration_track()` cho 12 dòng `tts_sample_vi.srt`, LLM mock (tránh tốn phí — coverage LLM thật đã có ở `test_translate_smoke.py`/unit test JSON validation). Cố tình bỏ qua Phase 4/5 thật (dùng RAW_VIDEO trực tiếp) — đã có smoke test riêng cho blur/burn, tránh lặp lại test đã có ở Phase khác. Viết thêm helper `_has_stream()` cục bộ trong test (ffprobe check video/audio stream) vì `app/core/media_probe.py` chưa có sẵn hàm này — không sửa module dùng chung cho nhu cầu chỉ dùng trong 1 test. Pass lần chạy đầu, 28.51s.
+- 2026-08-14: Full backend suite sau Phase 7: **108 passed, 8 deselected** (từ baseline 99 passed/7 deselected của Phase 6).
+- 2026-08-14: Frontend — `api/export.ts` (type `ExportConfig` khớp Pydantic, **có thêm field `model: string`** so với draft gốc của mục Frontend trong doc này, vì backend `ExportConfig` đã chốt field `model` bắt buộc từ trước — xem mục "Sai khác so với draft ban đầu" phía trên), `export/ExportPanel.tsx` (form resolution/background_mode/genre/series_context, nút Export qua `JobProgress` tái dùng, khi terminal gọi `getExportResult` hiển thị title/description/thumbnail_prompt editable tại chỗ (chưa có API lưu riêng, đúng phạm vi plan) + link tải `${API_BASE_URL}/episodes/{id}/final-video`), wire vào `ProjectDetailPage` ngay sau `TtsPanel` (gate `status === 'ready'`). 5 test mới trong `ExportPanel.test.tsx`. Tổng **21 test file, 80 passed**, `npm run build` sạch (TypeScript strict).
 
 ## Vấn đề tồn đọng / Sai khác so với plan
 
 _(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả định chưa xác nhận (đánh dấu ⚠️ GIẢ ĐỊNH), rủi ro phát hiện thêm ngoài dự kiến, đề xuất cho Phase sau.)_
 
-- (chưa có)
+- ⚠️ **Test tay tạo 2 "tập" cùng series qua API thật (mục DoD) chưa verify được** — cần chạy real FastAPI + Celery worker + Redis + gọi thật `POST /episodes/{id}/export` cho 2 episode cùng project, tốn phí LLM thật qua OpenRouter (key thật đã có sẵn ở `backend/.env`). Được hỏi trực tiếp trong session này, người dùng chọn **bỏ qua, ghi tồn đọng** thay vì chạy ngay — vì logic `get_or_create_thumbnail_prompt` (tạo mới tập 1, tái sử dụng không gọi LLM tập 2, giữ đúng style) đã được unit test `test_thumbnail_template_reuse.py` cover đầy đủ (mock LLM) và luồng export end-to-end thật đã cover ở `test_export_e2e.py` (dùng LLM mock). Nếu người dùng muốn xác nhận qua API thật sau này: cần `docker compose up redis`, chạy `celery -A app.core.celery_app worker --pool=solo` (Windows, xem `docs/phase-0-setup.md`), chạy backend, tạo 2 episode cùng 1 project, gọi export cho từng episode, so sánh `thumbnail_prompt` trả về ở `GET /episodes/{id}/export-result`.

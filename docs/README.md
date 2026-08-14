@@ -30,7 +30,7 @@ Thư mục này chứa plan implementation **chi tiết, tự đầy đủ ngữ
 | 4 — Blur editor | [`phase-4-blur-editor.md`](./phase-4-blur-editor.md) | ✅ Done (verify render thật qua API+worker+ffmpeg PASS; test click-through UI qua browser thật còn tồn đọng — không có browser tool, xem "Vấn đề tồn đọng") |
 | 5 — Burn Vietsub | [`phase-5-subtitle-burn.md`](./phase-5-subtitle-burn.md) | ✅ Done hoàn toàn (font bundle + integration test render thật + test tay burn video đã verify PASS) |
 | 6 — TTS + đồng bộ | [`phase-6-tts-sync.md`](./phase-6-tts-sync.md) | ✅ Done (BE+FE+smoke test edge-tts thật PASS, drift 0ms sau khi fix bug ngược dấu rate; nghe thử `narration.wav` thủ công còn tồn đọng — môi trường headless không phát audio, cần người dùng xác nhận) |
-| 7 — Export + Content | [`phase-7-export-content.md`](./phase-7-export-content.md) | ⬜ Chưa bắt đầu |
+| 7 — Export + Content | [`phase-7-export-content.md`](./phase-7-export-content.md) | ✅ Done (BE+FE+smoke test export thật PASS; test tay 2 tập cùng series qua API thật còn tồn đọng — tốn phí LLM thật, người dùng chọn bỏ qua, xem "Vấn đề tồn đọng") |
 | 8 — Hardening & E2E | [`phase-8-hardening-e2e.md`](./phase-8-hardening-e2e.md) | ⬜ Chưa bắt đầu |
 
 > Cập nhật cột Trạng thái + `CHANGELOG.md` mỗi khi xong 1 Phase.

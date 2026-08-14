@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.blur_regions import router as blur_regions_router
 from app.api.episodes import router as episodes_router
+from app.api.export import router as export_router
 from app.api.frames import router as frames_router
 from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
@@ -38,3 +39,4 @@ app.include_router(frames_router)
 app.include_router(videos_router)
 app.include_router(subtitle_burn_router)
 app.include_router(tts_router)
+app.include_router(export_router)
