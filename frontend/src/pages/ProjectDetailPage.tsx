@@ -4,6 +4,7 @@ import { createEpisode, listEpisodes, type Episode, type Job } from '@/api/episo
 import { retryJob } from '@/api/jobs'
 import { importSubtitle, listSubtitles, transcribeEpisode, type SubtitleLine } from '@/api/subtitles'
 import { translateTrack, updateSubtitleLine } from '@/api/translations'
+import { BlurEditor } from '@/editor/BlurEditor'
 import { JobProgress } from '@/components/JobProgress'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -349,7 +350,7 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
   }
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
+    <div className="mx-auto flex max-w-6xl flex-col gap-6 p-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold">Episodes</h1>
@@ -452,6 +453,8 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
                       onJobTerminal={handleJobTerminal}
                     />
                   ) : null}
+
+                  {episode.status === 'ready' ? <BlurEditor episode={episode} /> : null}
                 </CardContent>
               </Card>
             )

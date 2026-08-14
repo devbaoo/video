@@ -5,6 +5,7 @@ from app.core.db import get_db
 from app.models.enums import JobStatus, JobType
 from app.models.job import Job
 from app.schemas.job import JobRead
+from app.tasks.blur_tasks import render_blur_task
 from app.tasks.download_tasks import download_episode_task
 from app.tasks.transcribe_tasks import transcribe_episode_task
 
@@ -16,9 +17,12 @@ router = APIRouter()
 # không tái tạo được chỉ từ episode_id+job_id (Job không lưu tham số riêng theo job_type) — job
 # translate fail thì user bấm lại nút "Dịch" (POST /subtitles/{track_id}/translate) với cùng tham
 # số, TranslationCache đã lưu các dòng dịch trước đó nên chỉ dịch phần còn thiếu (idempotent).
+# BLUR_RENDER (Phase 4) đủ điều kiện nằm trong map này vì render_blur_task chỉ cần
+# (episode_id, job_id) — regions đọc lại từ DB theo episode_id, không cần tham số riêng.
 JOB_TYPE_TASKS = {
     JobType.DOWNLOAD: download_episode_task,
     JobType.TRANSCRIBE: transcribe_episode_task,
+    JobType.BLUR_RENDER: render_blur_task,
 }
 
 
