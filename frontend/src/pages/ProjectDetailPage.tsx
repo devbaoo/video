@@ -37,12 +37,12 @@ const TONE_OPTIONS: { value: string; label: string }[] = [
 ]
 
 const MODEL_OPTIONS: { value: string; label: string }[] = [
-  { value: 'claude-sonnet-4-6', label: 'Claude Sonnet (mặc định)' },
-  { value: 'claude-haiku-4-5-20251001', label: 'Claude Haiku (nhanh hơn)' },
+  { value: 'qwen/qwen3.8-max', label: 'Qwen3 8B Max (mặc định)' },
+  { value: 'qwen/qwen3.7-plus', label: 'Qwen3 7B Plus' },
+  { value: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
 ]
 
-// Default model: claude-sonnet-4-6 (used via Anthropic-compatible gateway)
-const DEFAULT_MODEL = 'claude-sonnet-4-6'
+const DEFAULT_MODEL = 'qwen/qwen3.8-max'
 
 function latestJobOf(episode: Episode): Job | null {
   if (episode.jobs.length === 0) return null

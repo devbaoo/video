@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.audio_probe import probe_audio_duration
 from app.core.storage import get_episode_dir
 from app.models.tts_cache import TtsCache
-from app.tts.edge_tts_synthesizer import EdgeTtsSynthesizer
+from app.tts.xkiro_tts_synthesizer import XkiroTtsSynthesizer
 
 
 def _content_hash(text: str, voice: str, rate_percent: int) -> str:
@@ -27,8 +27,23 @@ def get_or_synthesize(
 
     dest_path = get_episode_dir(episode_id) / "tts_lines" / f"line{line_index}_rate{rate_percent}.mp3"
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    EdgeTtsSynthesizer().synthesize_sync(text, voice, rate_percent, dest_path)
+    XkiroTtsSynthesizer().synthesize_sync(text, voice, rate_percent, dest_path)
+
+    # edge-tts occasionally produces empty/corrupt files without raising an exception.
+    # Detect and reject before caching, so ffmpeg never gets an invalid input.
+    if not dest_path.exists() or dest_path.stat().st_size == 0:
+        dest_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"TTS produced empty file for line {line_index} "
+            f"(voice={voice}, rate={rate_percent}%, text={text!r:.40})"
+        )
     duration = probe_audio_duration(dest_path)
+    if duration <= 0.0:
+        dest_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"TTS produced zero-duration audio for line {line_index} "
+            f"(voice={voice}, rate={rate_percent}%, text={text!r:.40})"
+        )
 
     if cached:
         # hash khớp nhưng file mất trên đĩa -> synth lại + cập nhật bản ghi cũ

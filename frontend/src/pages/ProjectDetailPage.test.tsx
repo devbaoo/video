@@ -259,7 +259,7 @@ describe('ProjectDetailPage', () => {
     await waitFor(() => {
       expect(translateSpy).toHaveBeenCalledWith(1, {
         tone: 'neutral',
-        model: 'claude-sonnet-4-6',
+        model: 'qwen/qwen3.8-max',
         target_language: 'vi',
       })
     })

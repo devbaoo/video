@@ -52,8 +52,8 @@ class Settings(BaseSettings):
     subtitle_fonts_dir: str = "./assets/fonts"
     subtitle_default_font: str = "Noto Sans"
 
-    tts_default_voice: str = "vi-VN-HoaiMyNeural"
-    tts_available_voices: list[str] = ["vi-VN-HoaiMyNeural", "vi-VN-NamMinhNeural"]
+    tts_default_voice: str = "sweet-female-vietnamese"
+    tts_available_voices: list[str] = ["sweet-female-vietnamese", "confident-male-vietnamese"]
     narration_background_volume: float = 0.15  # âm lượng nhạc nền gốc khi chọn mode "keep_low"
 
 

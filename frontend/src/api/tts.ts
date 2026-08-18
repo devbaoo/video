@@ -1,16 +1,27 @@
 import { API_BASE_URL, ApiError, apiFetch } from './client'
 
-// Danh sách voice edge-tts tiếng Việt — PHẢI khớp backend `settings.tts_available_voices`
-// (app/core/config.py). Không có endpoint riêng để lấy list nên mirror hằng số ở đây, giống cách
-// DEFAULT_SUBTITLE_STYLE mirror default backend. Nếu backend đổi voice -> cập nhật cả 2 nơi.
+// Danh sách voice xkiro — PHẢI khớp backend `settings.tts_available_voices`
+// (app/core/config.py). Không có endpoint riêng để lấy list nên mirror hằng số ở đây.
 export interface TtsVoiceOption {
   value: string
   label: string
+  gender: 'female' | 'male'
+  description: string
 }
 
 export const TTS_VOICES: TtsVoiceOption[] = [
-  { value: 'vi-VN-HoaiMyNeural', label: 'Hoài My (nữ)' },
-  { value: 'vi-VN-NamMinhNeural', label: 'Nam Minh (nam)' },
+  {
+    value: 'sweet-female-vietnamese',
+    label: 'Nữ — Ngọt ngào',
+    gender: 'female',
+    description: 'Giọng nữ tự nhiên, phù hợp review phim, vlog',
+  },
+  {
+    value: 'confident-male-vietnamese',
+    label: 'Nam — Tự tin',
+    gender: 'male',
+    description: 'Giọng nam rõ ràng, phù hợp tin tức, phân tích',
+  },
 ]
 
 export const DEFAULT_TTS_VOICE = TTS_VOICES[0].value
