@@ -10,6 +10,7 @@ import {
   type Keyframe,
 } from '@/api/blurRegions'
 
+
 export interface DraftRegion {
   id: number | null
   keyframes: Keyframe[]
@@ -60,7 +61,20 @@ export function useBlurRegions(episodeId: number) {
   })
 
   const renderMutation = useMutation({
-    mutationFn: () => renderBlurRegions(episodeId),
+    mutationFn: async () => {
+      // Auto-save all unsaved/modified regions before rendering
+      for (let i = 0; i < draftRegions.length; i++) {
+        const region = draftRegions[i]
+        if (region.keyframes.length === 0) continue
+        if (region.id === null) {
+          await createBlurRegion(episodeId, { keyframes: region.keyframes })
+        } else {
+          await updateBlurRegion(region.id, { keyframes: region.keyframes })
+        }
+      }
+      await queryClient.invalidateQueries({ queryKey: ['blur-regions', episodeId] })
+      return renderBlurRegions(episodeId)
+    },
   })
 
   function addRegion(keyframe: Keyframe) {
@@ -69,6 +83,20 @@ export function useBlurRegions(episodeId: number) {
       setSelectedIndex(next.length - 1)
       return next
     })
+    saveMutation.mutate(
+      { id: null, keyframes: [keyframe] },
+      {
+        onSuccess: (created) => {
+          setDraftRegions((regions) =>
+            regions.map((r) =>
+              r.id === null && r.keyframes.length === 1 && r.keyframes[0].timestamp === keyframe.timestamp
+                ? { ...r, id: created.id }
+                : r,
+            ),
+          )
+        },
+      },
+    )
   }
 
   function removeRegion(index: number) {
@@ -81,11 +109,18 @@ export function useBlurRegions(episodeId: number) {
   }
 
   function setKeyframe(index: number, keyframe: Keyframe) {
-    setDraftRegions((regions) =>
-      regions.map((region, i) =>
+    setDraftRegions((regions) => {
+      const updated = regions.map((region, i) =>
         i === index ? { ...region, keyframes: addOrUpdateKeyframe(region.keyframes, keyframe) } : region,
-      ),
-    )
+      )
+      return updated
+    })
+    // Auto-save to backend so F5 doesn't lose config
+    const region = draftRegions[index]
+    if (region) {
+      const updatedKeyframes = addOrUpdateKeyframe(region.keyframes, keyframe)
+      saveMutation.mutate({ id: region.id, keyframes: updatedKeyframes })
+    }
   }
 
   function removeKeyframe(index: number, timestamp: number) {

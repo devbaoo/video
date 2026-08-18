@@ -1,6 +1,8 @@
 import hashlib
 import json
+import re
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from sqlalchemy.orm import Session
 
@@ -8,6 +10,12 @@ from app.core.config import get_settings
 from app.models.translation_cache import TranslationCache
 from app.translation.batcher import SrtLine, TranslationBatch, build_batches
 from app.translation.prompt_templates import build_system_prompt, build_user_prompt
+
+_CHINESE_RE = re.compile(r"[一-鿿]")
+
+
+def _has_chinese_leak(translations: list[str]) -> bool:
+    return any(_CHINESE_RE.search(t) for t in translations)
 
 
 class TranslationError(Exception):
@@ -31,11 +39,29 @@ class SrtTranslator:
         batches = build_batches(
             all_lines, already, settings.translation_batch_size, settings.translation_context_size
         )
-        for batch in batches:
-            translations = self._translate_batch_with_retry(batch)
+        if not batches:
+            return already
+
+        # API calls are I/O-bound and independent — run in parallel.
+        # DB cache writes are sequential after collecting all results (session not thread-safe).
+        n_workers = min(settings.translation_parallel_workers, len(batches))
+        batch_translations: dict[int, tuple[TranslationBatch, list[str]]] = {}
+
+        with ThreadPoolExecutor(max_workers=n_workers) as executor:
+            future_to_idx = {
+                executor.submit(self._translate_batch_with_retry, batch): i
+                for i, batch in enumerate(batches)
+            }
+            for future in as_completed(future_to_idx):
+                i = future_to_idx[future]
+                batch_translations[i] = (batches[i], future.result())
+
+        for i in sorted(batch_translations):
+            batch, translations = batch_translations[i]
             for line, text in zip(batch.lines, translations):
                 already[line.index] = text
                 self._save_to_cache(line.text, text, db)
+
         return already
 
     def _load_from_cache(self, all_lines: list[SrtLine], db: Session) -> dict[int, str]:
@@ -65,17 +91,20 @@ class SrtTranslator:
         db.commit()
 
     def _translate_batch_with_retry(self, batch: TranslationBatch) -> list[str]:
-        max_retries = get_settings().translation_max_retries
+        settings = get_settings()
+        max_retries = settings.translation_max_retries
         rate_limit_max = 5
         # Allow enough iterations for both JSON retries and rate-limit backoff.
         # With max_retries=1 and rate_limit_max=5, the old range(2) could be exhausted
         # entirely by rate-limit sleeps/continues, producing the useless "unreachable" error.
         total_attempts = max(max_retries + 1, rate_limit_max + 1)
         last_error: Exception | None = None
+        # On Chinese-leak failure, escalate to fallback model for remaining attempts.
+        current_model = self.model
         for attempt in range(total_attempts):
             try:
                 response = self.client.chat.completions.create(
-                    model=self.model,
+                    model=current_model,
                     messages=[
                         {"role": "system", "content": build_system_prompt(self.tone)},
                         {
@@ -113,6 +142,17 @@ class SrtTranslator:
                         f"LLM trả {len(translations)} dòng, cần {len(batch.lines)} — sai lệch sau "
                         f"{attempt + 1} lần thử"
                     )
+                continue
+            if _has_chinese_leak(translations):
+                last_error = TranslationError(f"{current_model} trả về tiếng Trung thay vì dịch")
+                if attempt >= max_retries:
+                    raise TranslationError(
+                        f"LLM trả về tiếng Trung thay vì tiếng Việt sau {attempt + 1} lần thử"
+                    )
+                # Switch to fallback model on next attempt
+                fallback = settings.translation_fallback_model
+                if fallback and fallback != current_model:
+                    current_model = fallback
                 continue
             return translations
         err_detail = f": {last_error}" if last_error else ""

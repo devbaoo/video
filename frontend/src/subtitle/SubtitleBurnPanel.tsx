@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Episode } from '@/api/episodes'
 import { listSubtitles } from '@/api/subtitles'
 import { burnSubtitle, DEFAULT_SUBTITLE_STYLE, type SubtitleStyleConfig } from '@/api/subtitleBurn'
+import { burnedVideoUrl } from '@/api/videos'
 import { JobProgress } from '@/components/JobProgress'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -27,6 +28,12 @@ export function SubtitleBurnPanel({ episode }: SubtitleBurnPanelProps) {
   const [jobId, setJobId] = useState<number | null>(null)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [done, setDone] = useState(false)
+  const [burnVersion, setBurnVersion] = useState(0)
+
+  const hasBurnedVideo = episode.asset_files.some((a) => a.asset_type === 'burned_video')
+  const rawVideo = episode.asset_files.find((a) => a.asset_type === 'raw_video')
+  const videoWidth = Number((rawVideo?.metadata_json?.width as number | undefined) ?? 1920)
+  const videoHeight = Number((rawVideo?.metadata_json?.height as number | undefined) ?? 1080)
 
   const subtitlesQuery = useQuery({
     queryKey: ['subtitles', episode.id],
@@ -47,6 +54,7 @@ export function SubtitleBurnPanel({ episode }: SubtitleBurnPanelProps) {
 
   function handleJobTerminal() {
     setDone(true)
+    setBurnVersion((v) => v + 1)
     queryClient.invalidateQueries({ queryKey: ['episodes', episode.project_id] })
   }
 
@@ -279,7 +287,24 @@ export function SubtitleBurnPanel({ episode }: SubtitleBurnPanelProps) {
         </div>
 
         <div className="min-w-0 flex-1">
-          <SubtitleStylePreview style={style} />
+          {hasBurnedVideo ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-xs text-muted-foreground">Video thật sau burn (preview chính xác 100%):</p>
+              <video
+                key={burnVersion}
+                src={burnedVideoUrl(episode.id)}
+                controls
+                muted
+                playsInline
+                className="w-full rounded-md"
+              />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <p className="text-xs text-muted-foreground">Preview ước lượng (burn xong sẽ hiện video thật):</p>
+              <SubtitleStylePreview style={style} videoWidth={videoWidth} videoHeight={videoHeight} />
+            </div>
+          )}
         </div>
       </div>
     </div>

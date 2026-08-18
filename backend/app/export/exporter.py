@@ -32,7 +32,7 @@ def pick_best_video_asset(db: Session, episode_id: int) -> AssetFile:
             .order_by(AssetFile.id.desc())
             .first()
         )
-        if asset:
+        if asset and Path(asset.file_path).exists():
             return asset
     raise RuntimeError(f"Episode {episode_id}: không có video asset nào (raw/blurred/burned)")
 

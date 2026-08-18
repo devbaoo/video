@@ -48,9 +48,15 @@ def get_video(
     episode_id: int,
     request: Request,
     blurred: bool = False,
+    burned: bool = False,
     db: Session = Depends(get_db),
 ) -> Response:
-    asset_type = AssetType.BLURRED_VIDEO if blurred else AssetType.RAW_VIDEO
+    if burned:
+        asset_type = AssetType.BURNED_VIDEO
+    elif blurred:
+        asset_type = AssetType.BLURRED_VIDEO
+    else:
+        asset_type = AssetType.RAW_VIDEO
     path = _resolve_video_asset(episode_id, db, asset_type)
     file_size = path.stat().st_size
 

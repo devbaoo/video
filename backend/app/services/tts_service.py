@@ -1,8 +1,11 @@
 import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
+from app.core.db import SessionLocal
 from app.core.media_probe import probe_video_metadata
 from app.core.storage import get_episode_dir
 from app.models.asset_file import AssetFile
@@ -70,23 +73,38 @@ def generate_narration(
         db.commit()
         return False
 
-    sync_results: list[LineSyncResult] = []
-    try:
-        for i, line in enumerate(lines):
+    sync_results: list[LineSyncResult | None] = [None] * len(lines)
+
+    def _process_line(i: int) -> tuple[int, LineSyncResult]:
+        """Run in a worker thread with its own DB session."""
+        thread_db = SessionLocal()
+        try:
+            line = lines[i]
             next_line = lines[i + 1] if i + 1 < len(lines) else None
-            result = sync_line(line, next_line, voice, episode_id, db)
-            sync_results.append(result)
-            job.progress_percent = (i + 1) / len(lines) * 90
-            db.commit()
+            return i, sync_line(line, next_line, voice, episode_id, thread_db)
+        finally:
+            thread_db.close()
+
+    n_workers = min(get_settings().tts_parallel_workers, len(lines))
+    try:
+        with ThreadPoolExecutor(max_workers=n_workers) as executor:
+            futures = {executor.submit(_process_line, i): i for i in range(len(lines))}
+            for future in as_completed(futures):
+                i, result = future.result()  # re-raises RuntimeError from worker
+                sync_results[i] = result
+                done = sum(1 for r in sync_results if r is not None)
+                job.progress_percent = done / len(lines) * 90
+                db.commit()
     except RuntimeError as e:
         _fail(job, str(e))
         db.commit()
         return False
 
-    warnings = [r for r in sync_results if r.sync_warning]
+    final_results: list[LineSyncResult] = [r for r in sync_results if r is not None]
+    warnings = [r for r in final_results if r.sync_warning]
     total_duration = probe_video_metadata(raw_video_path).duration_seconds
     narration_path = build_narration_track(
-        sync_results, total_duration, get_episode_dir(episode_id) / "narration.wav"
+        final_results, total_duration, get_episode_dir(episode_id) / "narration.wav"
     )
 
     db.add(
@@ -96,7 +114,7 @@ def generate_narration(
             file_path=str(narration_path),
             metadata_json={
                 "voice": voice,
-                "lines_count": len(lines),
+                "lines_count": len(final_results),
                 "warnings_count": len(warnings),
                 "warning_lines": [
                     {"index": r.index, "detail": r.warning_detail} for r in warnings
@@ -111,6 +129,6 @@ def generate_narration(
     db.commit()
     logger.info(
         f"Episode {episode_id} narration generated from track {vi_track_id}, "
-        f"lines={len(lines)}, warnings={len(warnings)}"
+        f"lines={len(final_results)}, warnings={len(warnings)}"
     )
     return True

@@ -37,8 +37,7 @@ const TONE_OPTIONS: { value: string; label: string }[] = [
 ]
 
 const MODEL_OPTIONS: { value: string; label: string }[] = [
-  { value: 'qwen/qwen3.8-max', label: 'Qwen3 8B Max (mặc định)' },
-  { value: 'qwen/qwen3.7-plus', label: 'Qwen3 7B Plus' },
+  { value: 'qwen/qwen3.8-max', label: 'Qwen3.8 Max (mặc định)' },
   { value: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
 ]
 
@@ -433,6 +432,7 @@ interface ProjectDetailPageProps {
 export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps) {
   const queryClient = useQueryClient()
   const [sourceUrl, setSourceUrl] = useState('')
+  const [episodeNumberInput, setEpisodeNumberInput] = useState('')
 
   const episodesQuery = useQuery({
     queryKey: ['episodes', projectId],
@@ -448,9 +448,11 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
   })
 
   const createEpisodeMutation = useMutation({
-    mutationFn: (url: string) => createEpisode(projectId, { source_url: url }),
+    mutationFn: ({ url, episodeNumber }: { url: string; episodeNumber: number | null }) =>
+      createEpisode(projectId, { source_url: url, episode_number: episodeNumber }),
     onSuccess: () => {
       setSourceUrl('')
+      setEpisodeNumberInput('')
       queryClient.invalidateQueries({ queryKey: ['episodes', projectId] })
     },
   })
@@ -462,10 +464,29 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
     },
   })
 
+  function parseBilibiliEpisodeNumber(url: string): number | null {
+    try {
+      const p = new URL(url).searchParams.get('p')
+      if (p && /^\d+$/.test(p)) return parseInt(p, 10)
+    } catch {
+      // invalid URL
+    }
+    return null
+  }
+
+  function handleUrlChange(value: string) {
+    setSourceUrl(value)
+    const detected = parseBilibiliEpisodeNumber(value)
+    if (detected !== null) {
+      setEpisodeNumberInput(String(detected))
+    }
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!sourceUrl.trim()) return
-    createEpisodeMutation.mutate(sourceUrl.trim())
+    const episodeNumber = episodeNumberInput.trim() ? parseInt(episodeNumberInput.trim(), 10) : null
+    createEpisodeMutation.mutate({ url: sourceUrl.trim(), episodeNumber })
   }
 
   function handleJobTerminal() {
@@ -499,8 +520,23 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
                 id="episode-url"
                 placeholder="https://www.bilibili.com/video/BV... hoặc https://www.douyin.com/video/..."
                 value={sourceUrl}
-                onChange={(event) => setSourceUrl(event.target.value)}
+                onChange={(event) => handleUrlChange(event.target.value)}
                 required
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="episode-number">
+                Số tập{' '}
+                <span className="text-sm font-normal text-muted-foreground">(tuỳ chọn, tự điền từ URL nếu có)</span>
+              </Label>
+              <Input
+                id="episode-number"
+                type="number"
+                min={1}
+                placeholder="VD: 3"
+                value={episodeNumberInput}
+                onChange={(event) => setEpisodeNumberInput(event.target.value)}
+                className="w-32"
               />
             </div>
             {createEpisodeMutation.isError && (

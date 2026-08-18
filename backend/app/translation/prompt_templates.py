@@ -20,7 +20,13 @@ def build_system_prompt(tone: str, keep_names_untranslated: bool = True) -> str:
         "- Giữ độ dài câu tiếng Việt tương đối gần bản gốc (không thêm/bớt ý) vì bản dịch dùng để lồng "
         "tiếng khớp thời lượng gốc.\n"
         f"- Tên riêng: {name_rule}.\n"
-        "- Các dòng NGỮ CẢNH (context) chỉ để hiểu mạch truyện, KHÔNG dịch lại, KHÔNG đưa vào kết quả.\n"
+        "- Xử lý lỗi ASR (speech-to-text): bản gốc có thể chứa chữ Hán sai do đồng âm/cận âm "
+        "(ví dụ: 鸥腿→鸡腿, 汉坡→汉堡, 杂鸩→炸鸡, 产品→餐厅). "
+        "Khi gặp từ/cụm vô nghĩa, SUY LUẬN nghĩa đúng từ ngữ cảnh rồi dịch theo đó.\n"
+        "- CẤM TUYỆT ĐỐI: KHÔNG được để lại bất kỳ ký tự chữ Hán (中文字符) nào trong bản dịch. "
+        "Mỗi phần tử trong mảng translations PHẢI là tiếng Việt thuần túy — không một chữ Hán nào, "
+        "kể cả khi gốc bị noise hoặc vô nghĩa (hãy đoán/diễn giải thay vì copy nguyên ký tự Hán).\n"
+        "- Các dòng NGỮ CẢNH chỉ để hiểu mạch truyện, KHÔNG dịch lại, KHÔNG đưa vào kết quả.\n"
         "- Trả lời CHỈ bằng JSON hợp lệ, không thêm text ngoài JSON: "
         '{"translations": ["...", "...", ...]} với ĐÚNG số phần tử bằng số dòng cần dịch, đúng thứ tự.'
     )

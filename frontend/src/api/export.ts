@@ -19,7 +19,7 @@ export const DEFAULT_EXPORT_CONFIG: ExportConfig = {
   background_mode: 'keep_low',
   genre: '',
   series_context: null,
-  model: 'openai/gpt-4o-mini',
+  model: 'qwen/qwen3.8-max',
 }
 
 export interface ExportResponse {

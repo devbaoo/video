@@ -10,6 +10,7 @@ from app.export.thumbnail_prompt_generator import get_or_create_thumbnail_prompt
 from app.models.asset_file import AssetFile
 from app.models.base import utcnow
 from app.models.enums import AssetType, JobStatus, SubtitleLanguage
+from app.models.episode import Episode
 from app.models.job import Job
 from app.models.subtitle_track import SubtitleTrack
 from app.schemas.export_config import ExportConfig
@@ -55,10 +56,19 @@ def run_export(episode_id: int, config: ExportConfig, job_id: int, db: Session) 
         db.commit()
         return False
 
+    episode = db.get(Episode, episode_id)
+    project = episode.project
+    project_name = project.name if project else None
+    series_name = project.series_name if project else None
+    episode_number = episode.episode_number
+
     try:
         vi_srt_text = Path(vi_track.file_path).read_text(encoding="utf-8")
         client = get_openrouter_client()
-        title, description = generate_title_description(vi_srt_text, config.genre, config.model, client)
+        title, description = generate_title_description(
+            vi_srt_text, config.genre, config.model, client,
+            project_name=project_name, series_name=series_name, episode_number=episode_number,
+        )
         thumbnail_prompt = get_or_create_thumbnail_prompt(
             episode_id, config.genre, config.series_context, config.model, client, db
         )

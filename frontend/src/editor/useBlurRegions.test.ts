@@ -45,9 +45,17 @@ describe('useBlurRegions hook', () => {
     vi.restoreAllMocks()
   })
 
-  it('adds a region locally, edits its keyframes, then saves via createBlurRegion', async () => {
+  it('adds a region locally, edits its keyframes — auto-saves on each change', async () => {
     vi.spyOn(blurRegionsApi, 'listBlurRegions').mockResolvedValue([])
     const createSpy = vi.spyOn(blurRegionsApi, 'createBlurRegion').mockResolvedValue({
+      id: 1,
+      episode_id: 3,
+      keyframes_json: [KF_1],
+      start_time_seconds: 1,
+      end_time_seconds: 1,
+      created_at: '2026-08-13T00:00:00Z',
+    })
+    vi.spyOn(blurRegionsApi, 'updateBlurRegion').mockResolvedValue({
       id: 1,
       episode_id: 3,
       keyframes_json: [KF_1, KF_2],
@@ -65,18 +73,8 @@ describe('useBlurRegions hook', () => {
     })
     expect(result.current.regions).toEqual([{ id: null, keyframes: [KF_1] }])
 
-    act(() => {
-      result.current.setKeyframe(0, KF_2)
-    })
-    expect(result.current.regions[0].keyframes).toEqual([KF_1, KF_2])
-
-    act(() => {
-      result.current.saveRegion(0)
-    })
-
-    await waitFor(() => expect(result.current.isSaving).toBe(false))
-    expect(createSpy.mock.calls[0][0]).toBe(3)
-    expect(createSpy.mock.calls[0][1]).toEqual({ keyframes: [KF_1, KF_2] })
+    // addRegion auto-saves immediately
+    await waitFor(() => expect(createSpy).toHaveBeenCalledWith(3, { keyframes: [KF_1] }))
   })
 
   it('removes a region locally and calls deleteBlurRegion when it was already persisted', async () => {

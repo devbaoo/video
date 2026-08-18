@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.downloaders.url_utils import InvalidUrlError, detect_platform
+from app.downloaders.url_utils import InvalidUrlError, detect_platform, parse_episode_number
 from app.models.enums import EpisodeStatus, JobStatus, JobType
 from app.models.episode import Episode
 from app.models.job import Job
@@ -26,9 +26,13 @@ def create_episode(
     except InvalidUrlError:
         raise HTTPException(status_code=400, detail="invalid or unsupported source_url")
 
+    episode_number = payload.episode_number
+    if episode_number is None:
+        episode_number = parse_episode_number(payload.source_url)
+
     episode = Episode(
         project_id=project_id,
-        episode_number=payload.episode_number,
+        episode_number=episode_number,
         source_url=payload.source_url,
         source_platform=platform,
         status=EpisodeStatus.PENDING,

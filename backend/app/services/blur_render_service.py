@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
@@ -83,6 +84,18 @@ def render_blur(episode_id: int, job_id: int, db: Session) -> bool:
         return result
 
     metadata = probe_video_metadata(output_path)
+
+    # Remove stale BURNED_VIDEO assets — they were built from an older blurred/raw video
+    # and no longer reflect the current blur config. User must re-burn subtitle after blur.
+    stale_burned = (
+        db.query(AssetFile)
+        .filter(AssetFile.episode_id == episode_id, AssetFile.asset_type == AssetType.BURNED_VIDEO)
+        .all()
+    )
+    for asset in stale_burned:
+        Path(asset.file_path).unlink(missing_ok=True)
+        db.delete(asset)
+
     db.add(
         AssetFile(
             episode_id=episode_id,

@@ -30,7 +30,7 @@ def _get_best_video_asset(db: Session, episode_id: int) -> AssetFile:
             .order_by(AssetFile.id.desc())
             .first()
         )
-        if asset:
+        if asset and Path(asset.file_path).exists():
             return asset
     raise ValueError(f"no video asset found for episode {episode_id} — run download first")
 

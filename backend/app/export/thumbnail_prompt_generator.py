@@ -22,7 +22,7 @@ def get_or_create_thumbnail_prompt(
     if template is None:
         template = _generate_new_template(project, genre, series_context, model, client, db)
 
-    episode_label = f"Episode {episode.episode_number}" if episode.episode_number else ""
+    episode_label = f"Tập {episode.episode_number}" if episode.episode_number else ""
     return f"{template.style_prompt}. {template.layout_description}. {episode_label}".strip(". ")
 
 
