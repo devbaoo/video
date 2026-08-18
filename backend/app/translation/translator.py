@@ -1,5 +1,6 @@
 import hashlib
 import json
+import time
 
 from sqlalchemy.orm import Session
 
@@ -48,6 +49,9 @@ class SrtTranslator:
 
     def _save_to_cache(self, source_text: str, translated_text: str, db: Session) -> None:
         content_hash = _content_hash(source_text, self.tone, self.model, self.target_language)
+        existing = db.query(TranslationCache).filter(TranslationCache.content_hash == content_hash).first()
+        if existing is not None:
+            return
         db.add(
             TranslationCache(
                 content_hash=content_hash,
@@ -62,33 +66,54 @@ class SrtTranslator:
 
     def _translate_batch_with_retry(self, batch: TranslationBatch) -> list[str]:
         max_retries = get_settings().translation_max_retries
-        for attempt in range(max_retries + 1):
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": build_system_prompt(self.tone)},
-                    {
-                        "role": "user",
-                        "content": build_user_prompt(
-                            batch.context_before, [l.text for l in batch.lines], batch.context_after
-                        ),
-                    },
-                ],
-                response_format={"type": "json_object"},
-            )
+        rate_limit_max = 5
+        # Allow enough iterations for both JSON retries and rate-limit backoff.
+        # With max_retries=1 and rate_limit_max=5, the old range(2) could be exhausted
+        # entirely by rate-limit sleeps/continues, producing the useless "unreachable" error.
+        total_attempts = max(max_retries + 1, rate_limit_max + 1)
+        last_error: Exception | None = None
+        for attempt in range(total_attempts):
+            try:
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=[
+                        {"role": "system", "content": build_system_prompt(self.tone)},
+                        {
+                            "role": "user",
+                            "content": build_user_prompt(
+                                batch.context_before, [l.text for l in batch.lines], batch.context_after
+                            ),
+                        },
+                    ],
+                    response_format={"type": "json_object"},
+                )
+            except Exception as e:
+                last_error = e
+                err_str = str(e)
+                is_rate_limit = (
+                    "RateLimitError" in type(e).__name__
+                    or ("429" in err_str and "Too Many Requests" in err_str)
+                )
+                if is_rate_limit and attempt < rate_limit_max:
+                    wait = 2 ** (attempt + 2)
+                    time.sleep(wait)
+                    continue
+                raise
             try:
                 parsed = json.loads(response.choices[0].message.content)
                 translations = parsed["translations"]
             except (json.JSONDecodeError, KeyError, TypeError) as e:
-                if attempt == max_retries:
+                last_error = e
+                if attempt >= max_retries:
                     raise TranslationError(f"LLM trả JSON không hợp lệ sau {attempt + 1} lần thử: {e}") from e
                 continue
             if len(translations) != len(batch.lines):
-                if attempt == max_retries:
+                if attempt >= max_retries:
                     raise TranslationError(
                         f"LLM trả {len(translations)} dòng, cần {len(batch.lines)} — sai lệch sau "
                         f"{attempt + 1} lần thử"
                     )
                 continue
             return translations
-        raise TranslationError("unreachable")
+        err_detail = f": {last_error}" if last_error else ""
+        raise TranslationError(f"Đã thử {total_attempts} lần nhưng vẫn thất bại{err_detail}")

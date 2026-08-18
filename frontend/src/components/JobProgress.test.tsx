@@ -43,7 +43,7 @@ describe('JobProgress', () => {
       socket.emit({ status: 'running', progress_percent: 42, error_message: null })
     })
 
-    expect(screen.getByText('running')).toBeInTheDocument()
+    expect(screen.getByText('Đang chạy')).toBeInTheDocument()
   })
 
   it('renders the error message when present', () => {
@@ -55,7 +55,7 @@ describe('JobProgress', () => {
     })
 
     expect(screen.getByText('boom')).toBeInTheDocument()
-    expect(screen.getByText('failed')).toBeInTheDocument()
+    expect(screen.getByText('Thất bại')).toBeInTheDocument()
   })
 
   it('calls onTerminal when a terminal status arrives', () => {

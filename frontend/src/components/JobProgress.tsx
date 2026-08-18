@@ -12,6 +12,15 @@ interface JobProgressMessage {
 
 const TERMINAL_STATUSES: JobStatus[] = ['success', 'failed']
 
+const STATUS_LABELS: Record<string, string> = {
+  connecting: 'Đang kết nối...',
+  pending: 'Đang chờ',
+  running: 'Đang chạy',
+  retrying: 'Đang thử lại',
+  success: 'Hoàn thành ✓',
+  failed: 'Thất bại',
+}
+
 interface JobProgressProps {
   jobId: number
   onTerminal?: (status: JobStatus) => void
@@ -41,8 +50,8 @@ export function JobProgress({ jobId, onTerminal }: JobProgressProps) {
   if (message === null) {
     return (
       <div className="flex items-center gap-2" role="status">
-        <Progress value={0} />
-        <Badge variant="secondary">connecting</Badge>
+        <Progress value={0} className="flex-1" />
+        <Badge variant="secondary">Đang kết nối...</Badge>
       </div>
     )
   }
@@ -51,8 +60,11 @@ export function JobProgress({ jobId, onTerminal }: JobProgressProps) {
     <div className="flex flex-col gap-1" role="status">
       <div className="flex items-center gap-2">
         <Progress value={message.progress_percent} className="flex-1" />
-        <Badge variant={message.status === 'failed' ? 'destructive' : 'secondary'}>
-          {message.status}
+        <span className="text-xs tabular-nums text-muted-foreground w-10 text-right">
+          {Math.round(message.progress_percent)}%
+        </span>
+        <Badge variant={message.status === 'failed' ? 'destructive' : message.status === 'success' ? 'default' : 'secondary'}>
+          {STATUS_LABELS[message.status] ?? message.status}
         </Badge>
       </div>
       {message.error_message ? (

@@ -40,7 +40,7 @@ describe('ExportPanel', () => {
 
     renderWithProviders(<ExportPanel episode={EPISODE} />)
 
-    await user.click(screen.getByRole('button', { name: /^export$/i }))
+    await user.click(screen.getByRole('button', { name: /xuất video/i }))
 
     await waitFor(() => {
       expect(exportSpy.mock.calls[0][0]).toBe(1)
@@ -55,9 +55,9 @@ describe('ExportPanel', () => {
 
     renderWithProviders(<ExportPanel episode={EPISODE} />)
 
-    const genreInput = screen.getByLabelText('Thể loại')
+    const genreInput = screen.getByLabelText('Thể loại nội dung')
     await user.type(genreInput, 'tình cảm')
-    await user.click(screen.getByRole('button', { name: /^export$/i }))
+    await user.click(screen.getByRole('button', { name: /xuất video/i }))
 
     await waitFor(() => {
       expect(exportSpy.mock.calls[0][1]).toEqual({ ...DEFAULT_EXPORT_CONFIG, genre: 'tình cảm' })
@@ -70,7 +70,7 @@ describe('ExportPanel', () => {
 
     renderWithProviders(<ExportPanel episode={EPISODE} />)
 
-    await user.click(screen.getByRole('button', { name: /^export$/i }))
+    await user.click(screen.getByRole('button', { name: /xuất video/i }))
 
     expect(await screen.findByText('no asset found')).toBeInTheDocument()
   })
@@ -87,14 +87,14 @@ describe('ExportPanel', () => {
 
     renderWithProviders(<ExportPanel episode={EPISODE} />)
 
-    await user.click(screen.getByRole('button', { name: /^export$/i }))
+    await user.click(screen.getByRole('button', { name: /xuất video/i }))
     await screen.findByTestId('job-progress')
     await user.click(screen.getByRole('button', { name: 'simulate-terminal' }))
 
-    expect(await screen.findByLabelText('Title')).toHaveValue('Tiêu đề')
-    expect(screen.getByLabelText('Description')).toHaveValue('Mô tả')
-    expect(screen.getByLabelText('Thumbnail prompt')).toHaveValue('Prompt X')
-    expect(screen.getByRole('link', { name: 'Tải video final' })).toHaveAttribute(
+    expect(await screen.findByLabelText('Tiêu đề video')).toHaveValue('Tiêu đề')
+    expect(screen.getByLabelText('Mô tả video')).toHaveValue('Mô tả')
+    expect(screen.getByLabelText('Prompt tạo thumbnail (AI)')).toHaveValue('Prompt X')
+    expect(screen.getByRole('link', { name: /tải video final/i })).toHaveAttribute(
       'href',
       'http://localhost:8000/episodes/1/final-video',
     )
@@ -107,7 +107,7 @@ describe('ExportPanel', () => {
 
     renderWithProviders(<ExportPanel episode={EPISODE} />)
 
-    await user.click(screen.getByRole('button', { name: /^export$/i }))
+    await user.click(screen.getByRole('button', { name: /xuất video/i }))
     await screen.findByTestId('job-progress')
     await user.click(screen.getByRole('button', { name: 'simulate-terminal' }))
 

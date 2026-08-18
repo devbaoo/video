@@ -55,7 +55,7 @@ function LinePreviewRow({ episodeId, voice, line }: LinePreviewRowProps) {
             disabled={previewMutation.isPending}
             onClick={() => previewMutation.mutate()}
           >
-            {previewMutation.isPending ? 'Loading...' : 'Preview'}
+            {previewMutation.isPending ? 'Đang tải...' : '▶ Nghe thử'}
           </Button>
           {audioUrl ? (
             <audio controls src={audioUrl} data-testid={`preview-audio-${line.index}`} className="h-8" />
@@ -77,6 +77,8 @@ export function TtsPanel({ episode }: TtsPanelProps) {
   const queryClient = useQueryClient()
   const [voice, setVoice] = useState(DEFAULT_TTS_VOICE)
   const [jobId, setJobId] = useState<number | null>(null)
+  const [showAllLines, setShowAllLines] = useState(false)
+  const [done, setDone] = useState(false)
 
   const subtitlesQuery = useQuery({
     queryKey: ['subtitles', episode.id],
@@ -86,20 +88,31 @@ export function TtsPanel({ episode }: TtsPanelProps) {
   const generateMutation = useMutation({
     mutationFn: (trackId: number) => generateTts(episode.id, { vi_track_id: trackId, voice }),
     onSuccess: (data) => {
+      setDone(false)
       setJobId(data.job_id)
     },
   })
 
   function handleJobTerminal() {
+    setDone(true)
     queryClient.invalidateQueries({ queryKey: ['episodes', episode.project_id] })
   }
 
   const viTrack = (subtitlesQuery.data ?? []).find((track) => track.language === 'vi')
-  if (!viTrack) return null
+
+  if (!viTrack) {
+    return (
+      <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
+        Cần hoàn thành <strong>Bước 3 — Dịch sang tiếng Việt</strong> trước khi thực hiện bước này.
+      </div>
+    )
+  }
+
+  const visibleLines = showAllLines ? viTrack.lines : viTrack.lines.slice(0, 10)
 
   return (
     <div className="flex flex-col gap-3 border-t pt-3">
-      <h3 className="text-sm font-medium">Thuyết minh (TTS)</h3>
+      <h3 className="text-sm font-medium">Cài đặt thuyết minh tự động</h3>
 
       <div className="flex items-end gap-2">
         <div className="flex flex-col gap-2">
@@ -123,34 +136,48 @@ export function TtsPanel({ episode }: TtsPanelProps) {
           disabled={generateMutation.isPending}
           onClick={() => generateMutation.mutate(viTrack.id)}
         >
-          {generateMutation.isPending ? 'Starting...' : 'Generate narration'}
+          {generateMutation.isPending ? 'Đang bắt đầu...' : '🎙️ Tạo thuyết minh'}
         </Button>
       </div>
 
       {generateMutation.isError ? (
         <Alert variant="destructive">
-          <AlertTitle>Could not start narration</AlertTitle>
+          <AlertTitle>Không thể tạo thuyết minh</AlertTitle>
           <AlertDescription>{(generateMutation.error as Error).message}</AlertDescription>
         </Alert>
       ) : null}
 
       {jobId ? <JobProgress jobId={jobId} onTerminal={handleJobTerminal} /> : null}
+      {done && !jobId ? (
+        <p className="text-sm text-green-600 dark:text-green-400">✅ Đã tạo thuyết minh thành công.</p>
+      ) : null}
 
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>#</TableHead>
-            <TableHead>Time</TableHead>
-            <TableHead>Text</TableHead>
-            <TableHead>Preview</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {viTrack.lines.map((line) => (
-            <LinePreviewRow key={line.index} episodeId={episode.id} voice={voice} line={line} />
-          ))}
-        </TableBody>
-      </Table>
+      <div className="flex flex-col gap-1">
+        <div className="rounded-md border overflow-hidden">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>#</TableHead>
+                <TableHead>Thời gian</TableHead>
+                <TableHead>Phụ đề</TableHead>
+                <TableHead>Nghe thử</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visibleLines.map((line) => (
+                <LinePreviewRow key={line.index} episodeId={episode.id} voice={voice} line={line} />
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+        {viTrack.lines.length > 10 && (
+          <Button variant="ghost" size="sm" className="self-start text-xs"
+            onClick={() => setShowAllLines(!showAllLines)}
+          >
+            {showAllLines ? 'Thu gọn' : `Xem tất cả ${viTrack.lines.length} dòng`}
+          </Button>
+        )}
+      </div>
     </div>
   )
 }

@@ -36,7 +36,8 @@ const { FakeRect, FakeCanvas } = vi.hoisted(() => {
     removed: unknown[] = []
     requestRenderAll = () => {}
     dispose = () => {}
-    setDimensions = () => {}
+    setDimensions = vi.fn()
+    setActiveObject = vi.fn()
     static instances: FakeCanvas[] = []
 
     constructor(_el: unknown, _opts: unknown) {
@@ -145,16 +146,16 @@ describe('BlurCanvas', () => {
   }
 
   it('shows the whole video at a scaled size instead of a cropped native-resolution frame', () => {
-    renderCanvas(null)
+    const { canvas } = renderCanvas(null)
 
     const video = screen.getByTestId('blur-video') as HTMLVideoElement
     expect(video).toHaveAttribute('src', 'http://localhost:8000/episodes/1/video')
     expect(video.className).toContain('h-full')
     expect(video.className).toContain('w-full')
 
-    const canvasEl = screen.getByTestId('blur-canvas')
-    expect(canvasEl).toHaveAttribute('width', '960')
-    expect(canvasEl).toHaveAttribute('height', '540')
+    // Fabric canvas wrapper div is present; dimensions are applied via setDimensions
+    expect(screen.getByTestId('blur-canvas-container')).toBeInTheDocument()
+    expect(canvas.setDimensions).toHaveBeenCalledWith({ width: 960, height: 540 })
   })
 
   it('renders an unavailable message instead of a canvas when video metadata is missing', () => {

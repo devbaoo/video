@@ -18,15 +18,31 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
 
 const ACTIVE_JOB_STATUSES: Job['status'][] = ['pending', 'running', 'retrying']
 
+const ASSET_TYPE_LABELS: Record<string, string> = {
+  raw_video: 'Video gốc',
+  blurred_video: 'Video đã blur',
+  burned_video: 'Video có phụ đề',
+  narration_audio: 'Audio thuyết minh',
+}
+
 const TONE_OPTIONS: { value: string; label: string }[] = [
-  { value: 'neutral', label: 'Neutral' },
-  { value: 'romance', label: 'Romance' },
-  { value: 'comedy', label: 'Comedy' },
-  { value: 'action', label: 'Action' },
+  { value: 'neutral', label: 'Trung lập' },
+  { value: 'romance', label: 'Lãng mạn' },
+  { value: 'comedy', label: 'Hài hước' },
+  { value: 'action', label: 'Hành động' },
 ]
+
+const MODEL_OPTIONS: { value: string; label: string }[] = [
+  { value: 'claude-sonnet-4-6', label: 'Claude Sonnet (mặc định)' },
+  { value: 'claude-haiku-4-5-20251001', label: 'Claude Haiku (nhanh hơn)' },
+]
+
+// Default model: claude-sonnet-4-6 (used via Anthropic-compatible gateway)
+const DEFAULT_MODEL = 'claude-sonnet-4-6'
 
 function latestJobOf(episode: Episode): Job | null {
   if (episode.jobs.length === 0) return null
@@ -45,6 +61,41 @@ function formatTimestamp(seconds: number): string {
   return `${minutes}:${rest}`
 }
 
+// Step wrapper component for pipeline steps
+interface PipelineStepProps {
+  step: number
+  title: string
+  description?: string
+  badge?: React.ReactNode
+  children: React.ReactNode
+  variant?: 'default' | 'optional'
+}
+
+function PipelineStep({ step, title, description, badge, children, variant = 'default' }: PipelineStepProps) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-3">
+        <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold
+          ${variant === 'optional'
+            ? 'bg-muted text-muted-foreground'
+            : 'bg-primary text-primary-foreground'
+          }`}>
+          {step}
+        </div>
+        <div className="flex items-center gap-2">
+          <h3 className="font-semibold">{title}</h3>
+          {variant === 'optional' && (
+            <span className="text-xs text-muted-foreground">(tuỳ chọn)</span>
+          )}
+          {badge}
+        </div>
+        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+      </div>
+      <div className="ml-10">{children}</div>
+    </div>
+  )
+}
+
 interface EditableLineRowProps {
   line: SubtitleLine
   onSave: (text: string) => void
@@ -59,9 +110,9 @@ function EditableLineRow({ line, onSave }: EditableLineRowProps) {
 
   return (
     <TableRow>
-      <TableCell>{line.index}</TableCell>
-      <TableCell>
-        {formatTimestamp(line.start_seconds)} - {formatTimestamp(line.end_seconds)}
+      <TableCell className="text-muted-foreground">{line.index}</TableCell>
+      <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+        {formatTimestamp(line.start_seconds)} – {formatTimestamp(line.end_seconds)}
       </TableCell>
       <TableCell>
         <Input
@@ -71,6 +122,7 @@ function EditableLineRow({ line, onSave }: EditableLineRowProps) {
           onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur()
           }}
+          className="h-8 text-sm"
         />
       </TableCell>
     </TableRow>
@@ -88,7 +140,9 @@ function SubtitleSection({ episode, onRetryJob, retryPending, onJobTerminal }: S
   const queryClient = useQueryClient()
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [tone, setTone] = useState('neutral')
-  const [model, setModel] = useState('openai/gpt-4o-mini')
+  const [model, setModel] = useState(DEFAULT_MODEL)
+  const [showAllZhLines, setShowAllZhLines] = useState(false)
+  const [showAllViLines, setShowAllViLines] = useState(false)
 
   const subtitlesQuery = useQuery({
     queryKey: ['subtitles', episode.id],
@@ -144,163 +198,229 @@ function SubtitleSection({ episode, onRetryJob, retryPending, onJobTerminal }: S
 
   const latestTranscribeJob = latestJobOfType(episode, 'transcribe')
   const latestTranslateJob = latestJobOfType(episode, 'translate')
-  const sourceZhTrack = (subtitlesQuery.data ?? []).find((track) => track.language === 'zh')
+  const subtitles = subtitlesQuery.data ?? []
+  const sourceZhTrack = subtitles.find((track) => track.language === 'zh')
+  const viTrack = subtitles.find((track) => track.language === 'vi')
 
   return (
-    <div className="flex flex-col gap-3 border-t pt-3">
-      <h3 className="text-sm font-medium">Subtitles (zh)</h3>
-
-      {latestTranscribeJob && ACTIVE_JOB_STATUSES.includes(latestTranscribeJob.status) ? (
-        <JobProgress jobId={latestTranscribeJob.id} onTerminal={handleTranscribeTerminal} />
-      ) : latestTranscribeJob?.status === 'failed' ? (
-        <div className="flex flex-col gap-2">
-          <Alert variant="destructive">
-            <AlertTitle>Transcribe failed</AlertTitle>
-            <AlertDescription>{latestTranscribeJob.error_message ?? 'Unknown error'}</AlertDescription>
-          </Alert>
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-fit"
-            disabled={retryPending}
-            onClick={() => onRetryJob(latestTranscribeJob.id)}
-          >
-            Retry
-          </Button>
-        </div>
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-fit"
-          disabled={transcribeMutation.isPending}
-          onClick={() => transcribeMutation.mutate()}
-        >
-          {transcribeMutation.isPending ? 'Starting...' : 'Transcribe'}
-        </Button>
-      )}
-      {transcribeMutation.isError ? (
-        <Alert variant="destructive">
-          <AlertTitle>Could not start transcribe</AlertTitle>
-          <AlertDescription>{(transcribeMutation.error as Error).message}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      <form className="flex items-end gap-2" onSubmit={handleImportSubmit}>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={`import-srt-${episode.id}`}>Import .srt</Label>
-          <Input
-            id={`import-srt-${episode.id}`}
-            type="file"
-            accept=".srt"
-            onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
-          />
-        </div>
-        <Button type="submit" variant="outline" size="sm" disabled={!selectedFile || importMutation.isPending}>
-          {importMutation.isPending ? 'Importing...' : 'Import'}
-        </Button>
-      </form>
-      {importMutation.isError ? (
-        <Alert variant="destructive">
-          <AlertTitle>Could not import subtitle</AlertTitle>
-          <AlertDescription>{(importMutation.error as Error).message}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      {sourceZhTrack ? (
-        <div className="flex flex-col gap-2 border-t pt-3">
-          <h4 className="text-sm font-medium">Translate to Vietnamese</h4>
-          {latestTranslateJob && ACTIVE_JOB_STATUSES.includes(latestTranslateJob.status) ? (
-            <JobProgress jobId={latestTranslateJob.id} onTerminal={handleTranslateTerminal} />
+    <div className="flex flex-col gap-6">
+      {/* Step 2: Transcribe */}
+      <PipelineStep step={2} title="Nhận dạng giọng nói (STT)">
+        <div className="flex flex-col gap-3">
+          {latestTranscribeJob && ACTIVE_JOB_STATUSES.includes(latestTranscribeJob.status) ? (
+            <JobProgress jobId={latestTranscribeJob.id} onTerminal={handleTranscribeTerminal} />
+          ) : latestTranscribeJob?.status === 'failed' ? (
+            <div className="flex flex-col gap-2">
+              <Alert variant="destructive">
+                <AlertTitle>Nhận dạng thất bại</AlertTitle>
+                <AlertDescription>{latestTranscribeJob.error_message ?? 'Lỗi không xác định'}</AlertDescription>
+              </Alert>
+              <Button
+                variant="outline" size="sm" className="w-fit"
+                disabled={retryPending}
+                onClick={() => onRetryJob(latestTranscribeJob.id)}
+              >
+                Thử lại
+              </Button>
+            </div>
+          ) : sourceZhTrack ? (
+            <div className="flex items-center gap-2 text-sm text-green-600 dark:text-green-400">
+              <span>✅</span>
+              <span>{sourceZhTrack.lines.length} dòng phụ đề đã nhận dạng</span>
+              <Button
+                variant="ghost" size="sm" className="h-7 text-xs"
+                disabled={transcribeMutation.isPending}
+                onClick={() => transcribeMutation.mutate()}
+              >
+                Chạy lại
+              </Button>
+            </div>
           ) : (
-            <>
-              {latestTranslateJob?.status === 'failed' ? (
-                <Alert variant="destructive">
-                  <AlertTitle>Translate failed</AlertTitle>
-                  <AlertDescription>{latestTranslateJob.error_message ?? 'Unknown error'}</AlertDescription>
-                </Alert>
-              ) : null}
-              <div className="flex items-end gap-2">
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor={`tone-${episode.id}`}>Tone</Label>
-                  <Select value={tone} onValueChange={setTone}>
-                    <SelectTrigger id={`tone-${episode.id}`} className="w-40">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {TONE_OPTIONS.map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor={`model-${episode.id}`}>Model</Label>
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm" disabled={transcribeMutation.isPending}
+                  onClick={() => transcribeMutation.mutate()}
+                >
+                  {transcribeMutation.isPending ? 'Đang bắt đầu...' : '🎤 Bắt đầu nhận dạng'}
+                </Button>
+                <span className="text-sm text-muted-foreground">hoặc</span>
+              </div>
+              <form className="flex items-end gap-2" onSubmit={handleImportSubmit}>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor={`import-srt-${episode.id}`} className="text-xs">Nhập file .srt thủ công</Label>
                   <Input
-                    id={`model-${episode.id}`}
-                    value={model}
-                    onChange={(event) => setModel(event.target.value)}
-                    className="w-56"
+                    id={`import-srt-${episode.id}`}
+                    type="file" accept=".srt"
+                    onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
+                    className="h-8 text-xs"
                   />
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={translateMutation.isPending || !model.trim()}
-                  onClick={() => translateMutation.mutate(sourceZhTrack.id)}
+                <Button type="submit" variant="outline" size="sm"
+                  disabled={!selectedFile || importMutation.isPending}
                 >
-                  {translateMutation.isPending ? 'Starting...' : 'Translate'}
+                  {importMutation.isPending ? 'Đang nhập...' : 'Nhập'}
                 </Button>
+              </form>
+            </div>
+          )}
+          {transcribeMutation.isError && (
+            <Alert variant="destructive">
+              <AlertDescription>{(transcribeMutation.error as Error).message}</AlertDescription>
+            </Alert>
+          )}
+          {importMutation.isError && (
+            <Alert variant="destructive">
+              <AlertDescription>{(importMutation.error as Error).message}</AlertDescription>
+            </Alert>
+          )}
+
+          {/* Show zh subtitle lines */}
+          {sourceZhTrack && sourceZhTrack.lines.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <div className="rounded-md border overflow-hidden">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-12">#</TableHead>
+                      <TableHead className="w-32">Thời gian</TableHead>
+                      <TableHead>Phụ đề gốc (中文)</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(showAllZhLines ? sourceZhTrack.lines : sourceZhTrack.lines.slice(0, 5)).map((line) => (
+                      <TableRow key={line.index}>
+                        <TableCell className="text-muted-foreground text-xs">{line.index}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                          {formatTimestamp(line.start_seconds)}
+                        </TableCell>
+                        <TableCell className="text-sm">{line.text}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </div>
-              {translateMutation.isError ? (
-                <Alert variant="destructive">
-                  <AlertTitle>Could not start translate</AlertTitle>
-                  <AlertDescription>{(translateMutation.error as Error).message}</AlertDescription>
-                </Alert>
-              ) : null}
-            </>
+              {sourceZhTrack.lines.length > 5 && (
+                <Button variant="ghost" size="sm" className="self-start text-xs"
+                  onClick={() => setShowAllZhLines(!showAllZhLines)}
+                >
+                  {showAllZhLines ? 'Thu gọn' : `Xem tất cả ${sourceZhTrack.lines.length} dòng`}
+                </Button>
+              )}
+            </div>
           )}
         </div>
-      ) : null}
+      </PipelineStep>
 
-      {(subtitlesQuery.data ?? []).map((track) => (
-        <div key={track.id} className="flex flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <Badge variant="outline">{track.language}</Badge>
-            <Badge variant="secondary">{track.source}</Badge>
-          </div>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>#</TableHead>
-                <TableHead>Time</TableHead>
-                <TableHead>Text</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {track.lines.map((line) =>
-                track.source === 'translated' ? (
-                  <EditableLineRow
-                    key={`${line.index}-${line.text}`}
-                    line={line}
-                    onSave={(text) => updateLineMutation.mutate({ trackId: track.id, index: line.index, text })}
-                  />
+      {/* Step 3: Translate */}
+      {sourceZhTrack && (
+        <PipelineStep step={3} title="Dịch sang tiếng Việt">
+          <div className="flex flex-col gap-3">
+            {latestTranslateJob && ACTIVE_JOB_STATUSES.includes(latestTranslateJob.status) ? (
+              <JobProgress jobId={latestTranslateJob.id} onTerminal={handleTranslateTerminal} />
+            ) : (
+              <>
+                {latestTranslateJob?.status === 'failed' && (
+                  <Alert variant="destructive">
+                    <AlertTitle>Dịch thất bại</AlertTitle>
+                    <AlertDescription>{latestTranslateJob.error_message ?? 'Lỗi không xác định'}</AlertDescription>
+                  </Alert>
+                )}
+                {viTrack ? (
+                  <div className="flex items-center gap-2 text-sm text-green-600 dark:text-green-400">
+                    <span>✅</span>
+                    <span>{viTrack.lines.length} dòng đã dịch</span>
+                    <Button
+                      variant="ghost" size="sm" className="h-7 text-xs"
+                      disabled={translateMutation.isPending}
+                      onClick={() => translateMutation.mutate(sourceZhTrack.id)}
+                    >
+                      Dịch lại
+                    </Button>
+                  </div>
                 ) : (
-                  <TableRow key={line.index}>
-                    <TableCell>{line.index}</TableCell>
-                    <TableCell>
-                      {formatTimestamp(line.start_seconds)} - {formatTimestamp(line.end_seconds)}
-                    </TableCell>
-                    <TableCell className="whitespace-normal">{line.text}</TableCell>
-                  </TableRow>
-                ),
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      ))}
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor={`tone-${episode.id}`} className="text-xs">Giọng văn</Label>
+                      <Select value={tone} onValueChange={setTone}>
+                        <SelectTrigger id={`tone-${episode.id}`} className="h-8 w-36 text-sm">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {TONE_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor={`model-${episode.id}`} className="text-xs">Model AI</Label>
+                      <Select value={model} onValueChange={setModel}>
+                        <SelectTrigger id={`model-${episode.id}`} className="h-8 w-52 text-sm">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {MODEL_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <Button
+                      size="sm"
+                      disabled={translateMutation.isPending || !model.trim()}
+                      onClick={() => translateMutation.mutate(sourceZhTrack.id)}
+                    >
+                      {translateMutation.isPending ? 'Đang bắt đầu...' : '🌐 Dịch'}
+                    </Button>
+                  </div>
+                )}
+                {translateMutation.isError && (
+                  <Alert variant="destructive">
+                    <AlertDescription>{(translateMutation.error as Error).message}</AlertDescription>
+                  </Alert>
+                )}
+              </>
+            )}
+
+            {/* Show vi subtitle lines (editable) */}
+            {viTrack && viTrack.lines.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <p className="text-xs text-muted-foreground">Click vào ô text để sửa, nhấn Enter hoặc click ra ngoài để lưu.</p>
+                <div className="rounded-md border overflow-hidden">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-12">#</TableHead>
+                        <TableHead className="w-32">Thời gian</TableHead>
+                        <TableHead>Phụ đề tiếng Việt</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(showAllViLines ? viTrack.lines : viTrack.lines.slice(0, 10)).map((line) => (
+                        <EditableLineRow
+                          key={`${line.index}-${line.text}`}
+                          line={line}
+                          onSave={(text) =>
+                            updateLineMutation.mutate({ trackId: viTrack.id, index: line.index, text })
+                          }
+                        />
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+                {viTrack.lines.length > 10 && (
+                  <Button variant="ghost" size="sm" className="self-start text-xs"
+                    onClick={() => setShowAllViLines(!showAllViLines)}
+                  >
+                    {showAllViLines ? 'Thu gọn' : `Xem tất cả ${viTrack.lines.length} dòng`}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        </PipelineStep>
+      )}
     </div>
   )
 }
@@ -352,124 +472,177 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
     queryClient.invalidateQueries({ queryKey: ['episodes', projectId] })
   }
 
+  const episodes: Episode[] = episodesQuery.data ?? []
+
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6 p-6">
+    <div className="mx-auto flex max-w-5xl flex-col gap-6 p-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">Episodes</h1>
-          <p className="text-sm text-muted-foreground">Download and track episodes for this project.</p>
+          <h1 className="text-2xl font-bold">Tập phim</h1>
+          <p className="text-sm text-muted-foreground">Thêm link video và chạy pipeline dịch thuật.</p>
         </div>
-        <Button variant="outline" onClick={onBack}>
-          Back to projects
+        <Button variant="outline" size="sm" onClick={onBack}>
+          ← Về trang dự án
         </Button>
       </div>
 
+      {/* Add new episode */}
       <Card>
         <CardHeader>
-          <CardTitle>New episode</CardTitle>
+          <CardTitle className="text-base">➕ Thêm tập mới</CardTitle>
         </CardHeader>
         <CardContent>
-          <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="episode-url">Source URL</Label>
+          <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="episode-url">Đường dẫn video</Label>
               <Input
                 id="episode-url"
-                placeholder="https://www.bilibili.com/video/..."
+                placeholder="https://www.bilibili.com/video/BV... hoặc https://www.douyin.com/video/..."
                 value={sourceUrl}
                 onChange={(event) => setSourceUrl(event.target.value)}
                 required
               />
             </div>
-            {createEpisodeMutation.isError ? (
+            {createEpisodeMutation.isError && (
               <Alert variant="destructive">
-                <AlertTitle>Could not create episode</AlertTitle>
                 <AlertDescription>{(createEpisodeMutation.error as Error).message}</AlertDescription>
               </Alert>
-            ) : null}
-            <Button type="submit" disabled={createEpisodeMutation.isPending}>
-              {createEpisodeMutation.isPending ? 'Submitting...' : 'Download episode'}
+            )}
+            <Button type="submit" disabled={createEpisodeMutation.isPending} className="w-fit">
+              {createEpisodeMutation.isPending ? 'Đang tạo...' : '⬇️ Tải video'}
             </Button>
           </form>
         </CardContent>
       </Card>
 
-      <div className="flex flex-col gap-4">
-        {episodesQuery.isLoading ? (
-          <>
-            <Skeleton className="h-24 w-full" />
-            <Skeleton className="h-24 w-full" />
-          </>
-        ) : episodesQuery.isError ? (
-          <Alert variant="destructive">
-            <AlertTitle>Could not load episodes</AlertTitle>
-            <AlertDescription>{(episodesQuery.error as Error).message}</AlertDescription>
-          </Alert>
-        ) : (episodesQuery.data ?? []).length === 0 ? (
-          <p className="text-sm text-muted-foreground">No episodes yet.</p>
-        ) : (
-          (episodesQuery.data ?? []).map((episode) => {
-            const latestDownloadJob = latestJobOfType(episode, 'download')
-            return (
-              <Card key={episode.id}>
-                <CardHeader>
-                  <CardTitle className="flex items-center justify-between text-base">
-                    <span className="truncate">{episode.source_url}</span>
-                    <Badge variant="outline">{episode.source_platform}</Badge>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-3">
+      {/* Episode list */}
+      {episodesQuery.isLoading ? (
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-40 w-full" />
+          <Skeleton className="h-40 w-full" />
+        </div>
+      ) : episodesQuery.isError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Không tải được danh sách tập phim</AlertTitle>
+          <AlertDescription>{(episodesQuery.error as Error).message}</AlertDescription>
+        </Alert>
+      ) : episodes.length === 0 ? (
+        <div className="rounded-lg border border-dashed p-8 text-center">
+          <p className="text-muted-foreground">Chưa có tập nào. Thêm đường dẫn video ở trên để bắt đầu.</p>
+        </div>
+      ) : (
+        episodes.map((episode) => {
+          const latestDownloadJob = latestJobOfType(episode, 'download')
+          const isReady = episode.status === 'ready'
+
+          return (
+            <Card key={episode.id} className="overflow-hidden">
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center justify-between gap-3 text-sm">
+                  <span className="min-w-0 flex-1 break-all font-mono text-xs text-muted-foreground">
+                    {episode.source_url}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Badge variant="outline" className="shrink-0">{episode.source_platform}</Badge>
+                    {isReady && (
+                      <Badge variant="secondary" className="bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300">
+                        ✓ Sẵn sàng
+                      </Badge>
+                    )}
+                  </div>
+                </CardTitle>
+              </CardHeader>
+
+              <CardContent className="flex flex-col gap-6">
+                {/* Step 1: Download */}
+                <PipelineStep step={1} title="Tải video">
                   {latestDownloadJob && ACTIVE_JOB_STATUSES.includes(latestDownloadJob.status) ? (
                     <JobProgress jobId={latestDownloadJob.id} onTerminal={handleJobTerminal} />
                   ) : latestDownloadJob?.status === 'failed' ? (
                     <div className="flex flex-col gap-2">
                       <Alert variant="destructive">
-                        <AlertTitle>Download failed</AlertTitle>
-                        <AlertDescription>{latestDownloadJob.error_message ?? 'Unknown error'}</AlertDescription>
+                        <AlertTitle>Tải video thất bại</AlertTitle>
+                        <AlertDescription>{latestDownloadJob.error_message ?? 'Lỗi không xác định'}</AlertDescription>
                       </Alert>
                       <Button
-                        variant="outline"
-                        size="sm"
-                        className="w-fit"
+                        variant="outline" size="sm" className="w-fit"
                         disabled={retryMutation.isPending}
                         onClick={() => retryMutation.mutate(latestDownloadJob.id)}
                       >
-                        Retry
+                        Thử lại
                       </Button>
                     </div>
                   ) : episode.asset_files.length > 0 ? (
-                    <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
+                    <div className="flex flex-col gap-1">
+                      <p className="text-sm text-green-600 dark:text-green-400">✅ Đã tải xong</p>
                       {episode.asset_files.map((asset) => (
-                        <li key={asset.id}>
-                          {asset.asset_type}: {asset.file_path}
-                        </li>
+                        <p key={asset.id} className="text-xs text-muted-foreground">
+                          {ASSET_TYPE_LABELS[asset.asset_type] ?? asset.asset_type}: {asset.file_path.split('/').pop() ?? asset.file_path}
+                        </p>
                       ))}
-                    </ul>
+                    </div>
                   ) : (
                     <Badge variant="secondary">{episode.status}</Badge>
                   )}
+                </PipelineStep>
 
-                  {episode.status === 'ready' ? (
+                {/* Steps 2-3 (Subtitles) - only show when ready */}
+                {isReady && (
+                  <>
+                    <Separator />
                     <SubtitleSection
                       episode={episode}
                       onRetryJob={(jobId) => retryMutation.mutate(jobId)}
                       retryPending={retryMutation.isPending}
                       onJobTerminal={handleJobTerminal}
                     />
-                  ) : null}
+                  </>
+                )}
 
-                  {episode.status === 'ready' ? <BlurEditor episode={episode} /> : null}
+                {/* Step 4: Blur Editor (optional) */}
+                {isReady && (
+                  <>
+                    <Separator />
+                    <PipelineStep step={4} title="Blur" variant="optional">
+                      <BlurEditor episode={episode} />
+                    </PipelineStep>
+                  </>
+                )}
 
-                  {episode.status === 'ready' ? <SubtitleBurnPanel episode={episode} /> : null}
+                {/* Step 5: Subtitle Burn */}
+                {isReady && (
+                  <>
+                    <Separator />
+                    <PipelineStep step={5} title="Burn phụ đề vào video">
+                      <SubtitleBurnPanel episode={episode} />
+                    </PipelineStep>
+                  </>
+                )}
 
-                  {episode.status === 'ready' ? <TtsPanel episode={episode} /> : null}
+                {/* Step 6: TTS (optional) */}
+                {isReady && (
+                  <>
+                    <Separator />
+                    <PipelineStep step={6} title="Thuyết minh TTS" variant="optional">
+                      <TtsPanel episode={episode} />
+                    </PipelineStep>
+                  </>
+                )}
 
-                  {episode.status === 'ready' ? <ExportPanel episode={episode} /> : null}
-                </CardContent>
-              </Card>
-            )
-          })
-        )}
-      </div>
+                {/* Step 7: Export */}
+                {isReady && (
+                  <>
+                    <Separator />
+                    <PipelineStep step={7} title="Xuất video cuối">
+                      <ExportPanel episode={episode} />
+                    </PipelineStep>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+          )
+        })
+      )}
     </div>
   )
 }

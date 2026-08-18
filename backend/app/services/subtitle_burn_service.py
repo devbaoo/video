@@ -19,16 +19,20 @@ from app.video.ffmpeg_runner import run_ffmpeg
 logger = logging.getLogger(__name__)
 
 
-def _get_raw_video_asset(db: Session, episode_id: int) -> AssetFile:
-    asset = (
-        db.query(AssetFile)
-        .filter(AssetFile.episode_id == episode_id, AssetFile.asset_type == AssetType.RAW_VIDEO)
-        .order_by(AssetFile.id.desc())
-        .first()
-    )
-    if asset is None:
-        raise ValueError(f"no RAW_VIDEO asset found for episode {episode_id} — run download first")
-    return asset
+_INPUT_VIDEO_PRIORITY = [AssetType.BLURRED_VIDEO, AssetType.RAW_VIDEO]
+
+
+def _get_best_video_asset(db: Session, episode_id: int) -> AssetFile:
+    for asset_type in _INPUT_VIDEO_PRIORITY:
+        asset = (
+            db.query(AssetFile)
+            .filter(AssetFile.episode_id == episode_id, AssetFile.asset_type == asset_type)
+            .order_by(AssetFile.id.desc())
+            .first()
+        )
+        if asset:
+            return asset
+    raise ValueError(f"no video asset found for episode {episode_id} — run download first")
 
 
 def _get_vi_track(db: Session, episode_id: int, vi_track_id: int) -> SubtitleTrack:
@@ -54,14 +58,18 @@ def burn_subtitle(episode_id: int, vi_track_id: int, style: SubtitleStyleConfig,
     db.commit()
 
     try:
-        raw_video = _get_raw_video_asset(db, episode_id)
+        video_asset = _get_best_video_asset(db, episode_id)
         track = _get_vi_track(db, episode_id, vi_track_id)
     except ValueError as e:
         result = _fail(job, str(e))
         db.commit()
         return result
 
-    metadata = probe_video_metadata(Path(raw_video.file_path))
+    video_path = Path(video_asset.file_path)
+    metadata = probe_video_metadata(video_path)
+    logger.info(
+        f"Episode {episode_id} burn-subtitle input: {video_asset.asset_type.value} ({video_path.name})"
+    )
 
     ass_path, warnings = SrtToAssConverter().convert(
         Path(track.file_path), style, metadata.width, metadata.height
@@ -78,7 +86,7 @@ def burn_subtitle(episode_id: int, vi_track_id: int, style: SubtitleStyleConfig,
     try:
         run_ffmpeg(
             [
-                "-i", raw_video.file_path,
+                "-i", str(video_path),
                 "-vf", f"ass=filename='{ass_escaped}':fontsdir='{fonts_dir}'",
                 "-c:a", "copy",
                 str(out_path),

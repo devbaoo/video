@@ -63,7 +63,7 @@ describe('ProjectDetailPage', () => {
     renderWithProviders(<ProjectDetailPage projectId={5} onBack={vi.fn()} />)
 
     expect(await screen.findByText('network error')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /retry/i }))
+    await user.click(screen.getByRole('button', { name: /thử lại/i }))
 
     await waitFor(() => {
       expect(retrySpy).toHaveBeenCalledWith(10)
@@ -87,7 +87,7 @@ describe('ProjectDetailPage', () => {
 
     renderWithProviders(<ProjectDetailPage projectId={5} onBack={vi.fn()} />)
 
-    expect(await screen.findByText(/\/data\/raw\.mp4/)).toBeInTheDocument()
+    expect(await screen.findByText(/raw\.mp4/)).toBeInTheDocument()
   })
 
   it('starts a transcribe job for a ready episode', async () => {
@@ -109,7 +109,7 @@ describe('ProjectDetailPage', () => {
 
     renderWithProviders(<ProjectDetailPage projectId={5} onBack={vi.fn()} />)
 
-    await user.click(await screen.findByRole('button', { name: /transcribe/i }))
+    await user.click(await screen.findByRole('button', { name: /bắt đầu nhận dạng/i }))
 
     await waitFor(() => {
       expect(transcribeSpy).toHaveBeenCalledWith(1)
@@ -151,7 +151,7 @@ describe('ProjectDetailPage', () => {
     renderWithProviders(<ProjectDetailPage projectId={5} onBack={vi.fn()} />)
 
     expect(await screen.findByText('cuda error')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /retry/i }))
+    await user.click(screen.getByRole('button', { name: /thử lại/i }))
 
     await waitFor(() => {
       expect(retrySpy).toHaveBeenCalledWith(11)
@@ -186,9 +186,9 @@ describe('ProjectDetailPage', () => {
 
     renderWithProviders(<ProjectDetailPage projectId={5} onBack={vi.fn()} />)
 
-    const fileInput = await screen.findByLabelText('Import .srt')
+    const fileInput = await screen.findByLabelText(/nhập file .srt/i)
     await user.upload(fileInput, file)
-    await user.click(screen.getByRole('button', { name: /^import$/i }))
+    await user.click(screen.getByRole('button', { name: /^nhập$/i }))
 
     await waitFor(() => {
       expect(importSpy).toHaveBeenCalledWith(1, file)
@@ -254,12 +254,12 @@ describe('ProjectDetailPage', () => {
 
     renderWithProviders(<ProjectDetailPage projectId={5} onBack={vi.fn()} />)
 
-    await user.click(await screen.findByRole('button', { name: /^translate$/i }))
+    await user.click(await screen.findByRole('button', { name: /dịch/i }))
 
     await waitFor(() => {
       expect(translateSpy).toHaveBeenCalledWith(1, {
         tone: 'neutral',
-        model: 'openai/gpt-4o-mini',
+        model: 'claude-sonnet-4-6',
         target_language: 'vi',
       })
     })
@@ -302,7 +302,7 @@ describe('ProjectDetailPage', () => {
     renderWithProviders(<ProjectDetailPage projectId={5} onBack={vi.fn()} />)
 
     expect(await screen.findByText('LLM trả JSON không hợp lệ')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^translate$/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /dịch/i })).toBeInTheDocument()
   })
 
   it('edits a translated line inline and saves it via PATCH', async () => {
@@ -365,8 +365,8 @@ describe('ProjectDetailPage', () => {
 
     renderWithProviders(<ProjectDetailPage projectId={5} onBack={vi.fn()} />)
 
-    await user.type(await screen.findByLabelText('Source URL'), 'https://bilibili.com/y')
-    await user.click(screen.getByRole('button', { name: /download episode/i }))
+    await user.type(await screen.findByLabelText('Đường dẫn video'), 'https://bilibili.com/y')
+    await user.click(screen.getByRole('button', { name: /tải video/i }))
 
     await waitFor(() => {
       expect(createSpy).toHaveBeenCalledWith(5, { source_url: 'https://bilibili.com/y' })

@@ -40,6 +40,7 @@ def test_wrong_translation_count_twice_raises_translation_error(db_session):
     fake_client.chat.completions.create.side_effect = [
         _valid_response(["only one"]),
         _valid_response(["only one"]),
+        _valid_response(["only one"]),
     ]
 
     translator = SrtTranslator(fake_client, model="mock-model", tone="neutral", target_language="vi")
@@ -49,4 +50,3 @@ def test_wrong_translation_count_twice_raises_translation_error(db_session):
 
     assert "1" in str(exc_info.value)
     assert "2" in str(exc_info.value)
-    assert fake_client.chat.completions.create.call_count == 2

@@ -16,19 +16,26 @@ CHUNK_SIZE = 1024 * 1024
 RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)")
 
 
-def _resolve_video_asset(episode_id: int, db: Session) -> Path:
+def _resolve_video_asset(
+    episode_id: int,
+    db: Session,
+    asset_type: AssetType = AssetType.RAW_VIDEO,
+) -> Path:
     episode = db.get(Episode, episode_id)
     if episode is None:
         raise HTTPException(status_code=404, detail="episode not found")
 
     asset = (
         db.query(AssetFile)
-        .filter(AssetFile.episode_id == episode_id, AssetFile.asset_type == AssetType.RAW_VIDEO)
+        .filter(AssetFile.episode_id == episode_id, AssetFile.asset_type == asset_type)
         .order_by(AssetFile.id.desc())
         .first()
     )
     if asset is None:
-        raise HTTPException(status_code=404, detail="no RAW_VIDEO asset found for episode — run download first")
+        raise HTTPException(
+            status_code=404,
+            detail=f"no {asset_type.value} asset found for episode",
+        )
 
     path = Path(asset.file_path)
     if not path.is_file():
@@ -37,8 +44,14 @@ def _resolve_video_asset(episode_id: int, db: Session) -> Path:
 
 
 @router.get("/episodes/{episode_id}/video")
-def get_video(episode_id: int, request: Request, db: Session = Depends(get_db)) -> Response:
-    path = _resolve_video_asset(episode_id, db)
+def get_video(
+    episode_id: int,
+    request: Request,
+    blurred: bool = False,
+    db: Session = Depends(get_db),
+) -> Response:
+    asset_type = AssetType.BLURRED_VIDEO if blurred else AssetType.RAW_VIDEO
+    path = _resolve_video_asset(episode_id, db, asset_type)
     file_size = path.stat().st_size
 
     # Starlette's FileResponse (pinned version) does not honor Range requests, so it's

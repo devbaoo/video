@@ -32,7 +32,7 @@ describe('ProjectsPage', () => {
     const row = await screen.findByText('My Show')
     await user.click(row)
 
-    expect(onSelectProject).toHaveBeenCalledWith(1)
+    expect(onSelectProject).toHaveBeenCalledWith(1, 'My Show')
   })
 
   it('submits the create-project form', async () => {
@@ -46,8 +46,8 @@ describe('ProjectsPage', () => {
 
     renderWithProviders(<ProjectsPage onSelectProject={vi.fn()} />)
 
-    await user.type(await screen.findByLabelText('Name'), 'New Show')
-    await user.click(screen.getByRole('button', { name: /create project/i }))
+    await user.type(await screen.findByLabelText(/tên dự án/i), 'New Show')
+    await user.click(screen.getByRole('button', { name: /tạo dự án/i }))
 
     await waitFor(() => {
       expect(createSpy.mock.calls[0][0]).toEqual({ name: 'New Show', series_name: null })

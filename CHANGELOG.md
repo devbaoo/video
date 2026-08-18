@@ -1,5 +1,16 @@
 # Changelog
 
+## Phase 8 — Hardening, E2E Testing & UI Polish
+
+- **`job_safe_task` decorator** (`app/tasks/safety.py`): bọc toàn bộ 7 Celery task, đảm bảo mọi exception không lường trước đều ghi `Job.FAILED` thay vì kẹt `RUNNING`. 5 unit test + 2 regression test mới.
+- **Zombie job recovery** (`app/main.py` lifespan): khi FastAPI khởi động, tự động mark các job còn `RUNNING` từ process cũ sang `FAILED` — tránh UI hiển thị "đang chạy" vĩnh viễn sau crash.
+- **Bug fix: cache duplicate key** (`app/translation/translator.py`): `_save_to_cache` kiểm tra existing trước khi INSERT → tránh `IntegrityError` khi retry translation job.
+- **Bug fix: resolution format** (`app/export/exporter.py`): map `"1080p"→"-2:1080"` etc. trước khi truyền vào ffmpeg `-vf scale=`.
+- **Bug fix: translator retry overkill** (`app/translation/translator.py`): backoff 429/RateLimitError, chỉ bắt đúng exception thay vì `except Exception` rộng.
+- **Frontend UI overhaul sang tiếng Việt**: ProjectsPage, ProjectDetailPage (pipeline 7 bước với badge số thứ tự), JobProgress (nhãn VI + %, collapsible subtitle tables), SubtitleBurnPanel, TtsPanel, ExportPanel — toàn bộ labels/buttons/headings.
+- **E2E pipeline thực tế PASS** với video BV1nhMD6YENp (10 phút 14 giây, 1920×1080): Download → Transcribe (406 dòng) → Translate (claude-sonnet-4-6) → Subtitle Burn → Export. Final video 493MB. Title AI: "Bỏ Game Vào Nhà Hàng: Thử Burger Khổng Lồ Và Gà Rán Màu Xanh!".
+- **Test suite**: 115 backend passed (8 deselected smoke), 80 frontend passed (21 file).
+
 ## Phase 7 — Xuất video hoàn chỉnh + sinh Content
 
 - `app/export/` module: `exporter.py` (`pick_best_video_asset` chọn asset video tốt nhất theo thứ tự ưu tiên `BURNED_VIDEO` > `BLURRED_VIDEO` > `RAW_VIDEO`, `export_final_video` mux narration qua `mix_with_background` (Phase 6, nếu có `NARRATION_AUDIO`) rồi encode qua `run_ffmpeg` dùng chung Phase 4/5/6), `content_generator.py` (`generate_title_description` — sinh title/description qua LLM, JSON retry 2 lần, raise `ContentGenerationError`), `thumbnail_prompt_generator.py` (`get_or_create_thumbnail_prompt` — tái sử dụng `ThumbnailTemplate` theo `project_id`, chỉ gọi LLM khi project chưa có template, format lại `style_prompt + layout_description + "Episode N"` cho các tập sau — KHÔNG gọi lại LLM).

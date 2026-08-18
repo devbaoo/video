@@ -1,7 +1,24 @@
 export const API_BASE_URL: string =
   (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://localhost:8000'
+
+// Derive WebSocket base URL at runtime.
+// Dev (VITE_API_BASE_URL=http://...): convert http→ws.
+// Docker (VITE_API_BASE_URL=/api): derive from browser's current host so it works on any machine.
+// Fallback (nothing set): dev default ws://localhost:8000.
+function buildWsBaseUrl(): string {
+  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
+  if (apiBase.startsWith('http')) {
+    return apiBase.replace(/^http/, 'ws')
+  }
+  if (apiBase.startsWith('/') && typeof window !== 'undefined') {
+    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
+    return `${proto}://${window.location.host}`
+  }
+  return 'ws://localhost:8000'
+}
+
 export const WS_BASE_URL: string =
-  (import.meta.env.VITE_WS_BASE_URL as string | undefined) ?? 'ws://localhost:8000'
+  (import.meta.env.VITE_WS_BASE_URL as string | undefined) ?? buildWsBaseUrl()
 
 export class ApiError extends Error {
   status: number

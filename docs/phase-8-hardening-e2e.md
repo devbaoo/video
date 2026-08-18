@@ -161,12 +161,36 @@ npx playwright test
 
 ## Nhật ký triển khai thực tế
 
-_(Cập nhật liên tục trong lúc code — mỗi dòng: ngày + việc đã làm/quyết định đáng chú ý. Không dồn đến cuối Phase mới ghi. Nhớ ghi số liệu performance test video dài vào đây.)_
+- 2026-08-14: Implement `job_safe_task` decorator (`app/tasks/safety.py`) + áp dụng cho toàn bộ 7 Celery task. 5 unit test pass.
+- 2026-08-14: Thêm 2 test regression: `test_task_error_safety_net.py` (5 tests), `test_filename_safety.py` (2 tests). 115 BE tests pass.
+- 2026-08-14: Pivot E2E: user yêu cầu test thực tế end-to-end với video BV1nhMD6YENp thay vì hoàn thiện Phase 8 theo plan gốc. Đã chạy toàn bộ pipeline: Download (BBDown) → Transcribe (Buzz) → Translate (claude-sonnet-4-6 via gateway) → Subtitle Burn (ffmpeg) → Export.
+- 2026-08-14: UI overhaul toàn bộ frontend sang tiếng Việt: ProjectsPage, ProjectDetailPage (pipeline 7 bước với số thứ tự), JobProgress (nhãn tiếng Việt + % hiển thị), SubtitleBurnPanel, TtsPanel, ExportPanel. 80 FE tests pass.
+- 2026-08-14: Phát hiện và fix 3 bug qua E2E test thực tế:
+  - **Bug 1**: `_save_to_cache` không kiểm tra duplicate key trước khi INSERT → `IntegrityError` khi retry job. Fix: kiểm tra existing trước khi add.
+  - **Bug 2**: Resolution `"1080p"` truyền thẳng vào ffmpeg `-vf scale=1080p` → invalid argument. Fix: map `1080p→-2:1080` etc.
+  - **Bug 3**: Translator retry logic bắt `Exception` quá rộng, catch cả `StopIteration` từ mock exhaustion. Fix: chỉ bắt `RateLimitError` (check tên class + HTTP 429).
+- 2026-08-14: Thêm zombie job recovery vào FastAPI startup (`lifespan`): khi backend khởi động, tự động mark các job còn `RUNNING` từ process cũ sang `FAILED`.
+- 2026-08-14: E2E pipeline BV1nhMD6YENp hoàn thành: video 614s, 406 phụ đề, final_export.mp4 429MB (stream copy — không re-encode). Title AI: "Bỏ Game Vào Nhà Hàng: Thử Burger Khổng Lồ Và Gà Rán Màu Xanh!"
+- 2026-08-14: UI improvements sau agent evaluation — 4 BLOCKING issues fix:
+  1. Model AI: free-text Input → Select dropdown (claude-sonnet / claude-haiku) — tránh nhập sai model.
+  2. SubtitleBurnPanel + TtsPanel: `return null` khi chưa có vi track → hiển thị placeholder "Cần hoàn thành Bước 3" thay vì mất trắng UI.
+  3. ExportPanel: download link `<a>` → Button nổi bật; thêm copy-to-clipboard cho title/description/thumbnail prompt; thêm placeholder cho series_context; thêm hint "Dán vào Midjourney/DALL·E" cho thumbnail prompt.
+  4. `showAllLines` shared giữa zh + vi tables → split thành `showAllZhLines` + `showAllViLines`.
+- 2026-08-14: Medium priority UI improvements: SubtitleBurnPanel advanced settings ẩn theo mặc định (▼ toggle); opacity 0-1 → 0-100% với unit %; button text "Ghép phụ đề vào video" thay vì "Burn phụ đề"; TtsPanel paginate 10 dòng; success state sau burn/TTS; App.tsx breadcrumb hiển thị tên dự án; asset_type → nhãn tiếng Việt (Video gốc, Video có phụ đề...).
 
-- (chưa có)
+**Performance thực nghiệm (BV1nhMD6YENp, 10 phút 14 giây, 1920×1080):**
+| Bước | Thời gian |
+|---|---|
+| Download (BBDown) | ~2 phút |
+| Transcribe (Buzz/Whisper) | ~20 phút |
+| Translate (claude-sonnet-4-6, 406 dòng, 41 batch, có cache) | ~15 phút tổng; lần 2 sau cache ~5 phút |
+| Subtitle Burn (ffmpeg) | ~5 phút (10 bước × 30s) |
+| Export (ffmpeg + LLM) | 320 giây (~5 phút) |
 
 ## Vấn đề tồn đọng / Sai khác so với plan
 
-_(Bug chưa fix, thiếu fixture/dependency cần tự chuẩn bị, giả định chưa xác nhận (đánh dấu ⚠️ GIẢ ĐỊNH), rủi ro phát hiện thêm ngoài dự kiến.)_
-
-- (chưa có)
+- **Playwright E2E chưa implement**: user chọn test thực tế thay vì Playwright. Cân nhắc thêm ở Phase sau nếu cần.
+- **Celery worker bị kill khi bash session chết**: Khi chạy trong terminal tool, background Celery worker có thể bị orphaned. Đã giảm thiểu bằng zombie job recovery khi backend khởi động. Giải pháp dài hạn: chạy Celery như service/daemon (supervisord, systemd, hoặc Windows Task Scheduler).
+- **Rate limiting từ API gateway**: 406 dòng × nhiều batch × nhiều retry → có thể bị 429. Đã thêm backoff cho `RateLimitError` trong translator. Tuy nhiên nếu gateway có quota ngày thì cần chờ.
+- **Các mục documentation** (TESTING.md, USER_GUIDE.md, DEPLOYMENT.md) chưa viết — user yêu cầu focus test thực tế.
+- **Security review** chưa thực hiện — user nói "security chưa cần đâu".

@@ -45,15 +45,15 @@ describe('TtsPanel', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders nothing when there is no vi subtitle track yet', async () => {
+  it('shows a placeholder when there is no vi subtitle track yet', async () => {
     vi.spyOn(subtitlesApi, 'listSubtitles').mockResolvedValue([])
 
-    const { container } = renderWithProviders(<TtsPanel episode={EPISODE} />)
+    renderWithProviders(<TtsPanel episode={EPISODE} />)
 
     await waitFor(() => {
       expect(subtitlesApi.listSubtitles).toHaveBeenCalledWith(1)
     })
-    expect(container).toBeEmptyDOMElement()
+    expect(await screen.findByText(/cần hoàn thành/i)).toBeInTheDocument()
   })
 
   it('generates narration with the default voice and shows JobProgress', async () => {
@@ -63,7 +63,7 @@ describe('TtsPanel', () => {
 
     renderWithProviders(<TtsPanel episode={EPISODE} />)
 
-    await user.click(await screen.findByRole('button', { name: /generate narration/i }))
+    await user.click(await screen.findByRole('button', { name: /tạo thuyết minh/i }))
 
     await waitFor(() => {
       expect(generateSpy).toHaveBeenCalledWith(1, { vi_track_id: 2, voice: 'vi-VN-HoaiMyNeural' })
@@ -80,7 +80,7 @@ describe('TtsPanel', () => {
 
     renderWithProviders(<TtsPanel episode={EPISODE} />)
 
-    const previewButtons = await screen.findAllByRole('button', { name: /^preview$/i })
+    const previewButtons = await screen.findAllByRole('button', { name: /nghe thử/i })
     // Dòng thứ 2 trong bảng (line index 2).
     await user.click(previewButtons[1])
 
@@ -98,7 +98,7 @@ describe('TtsPanel', () => {
 
     renderWithProviders(<TtsPanel episode={EPISODE} />)
 
-    await user.click(await screen.findByRole('button', { name: /generate narration/i }))
+    await user.click(await screen.findByRole('button', { name: /tạo thuyết minh/i }))
 
     expect(await screen.findByText('no vi track')).toBeInTheDocument()
   })

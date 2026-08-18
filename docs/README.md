@@ -31,6 +31,6 @@ Thư mục này chứa plan implementation **chi tiết, tự đầy đủ ngữ
 | 5 — Burn Vietsub | [`phase-5-subtitle-burn.md`](./phase-5-subtitle-burn.md) | ✅ Done hoàn toàn (font bundle + integration test render thật + test tay burn video đã verify PASS) |
 | 6 — TTS + đồng bộ | [`phase-6-tts-sync.md`](./phase-6-tts-sync.md) | ✅ Done (BE+FE+smoke test edge-tts thật PASS, drift 0ms sau khi fix bug ngược dấu rate; nghe thử `narration.wav` thủ công còn tồn đọng — môi trường headless không phát audio, cần người dùng xác nhận) |
 | 7 — Export + Content | [`phase-7-export-content.md`](./phase-7-export-content.md) | ✅ Done (BE+FE+smoke test export thật PASS; test tay 2 tập cùng series qua API thật còn tồn đọng — tốn phí LLM thật, người dùng chọn bỏ qua, xem "Vấn đề tồn đọng") |
-| 8 — Hardening & E2E | [`phase-8-hardening-e2e.md`](./phase-8-hardening-e2e.md) | ⬜ Chưa bắt đầu |
+| 8 — Hardening & E2E | [`phase-8-hardening-e2e.md`](./phase-8-hardening-e2e.md) | ✅ Core done (E2E pipeline thực tế PASS với BV1nhMD6YENp; Playwright/docs chưa viết — user chọn bỏ qua) |
 
 > Cập nhật cột Trạng thái + `CHANGELOG.md` mỗi khi xong 1 Phase.

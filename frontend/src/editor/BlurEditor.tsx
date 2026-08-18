@@ -4,7 +4,6 @@ import type { Episode } from '@/api/episodes'
 import type { Keyframe } from '@/api/blurRegions'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { JobProgress } from '@/components/JobProgress'
 import { BlurCanvas, type BoxRegion } from './BlurCanvas'
@@ -42,6 +41,8 @@ export function BlurEditor({ episode }: BlurEditorProps) {
   const videoWidth = Number((rawVideo?.metadata_json?.width as number | undefined) ?? 0)
   const videoHeight = Number((rawVideo?.metadata_json?.height as number | undefined) ?? 0)
 
+  const hasBlurredVideo = episode.asset_files.some((a) => a.asset_type === 'blurred_video')
+
   const {
     regions,
     isLoading,
@@ -65,6 +66,16 @@ export function BlurEditor({ episode }: BlurEditorProps) {
   const activeBox: BoxRegion | null = activeKeyframe
     ? { x: activeKeyframe.x, y: activeKeyframe.y, w: activeKeyframe.w, h: activeKeyframe.h }
     : null
+
+
+  function handleAddNewRegion() {
+    if (videoWidth <= 0 || videoHeight <= 0) return
+    const w = Math.round(videoWidth * 0.3)
+    const h = Math.round(videoHeight * 0.2)
+    const x = Math.round((videoWidth - w) / 2)
+    const y = Math.round((videoHeight - h) / 2)
+    addRegion({ timestamp: currentTime, x, y, w, h })
+  }
 
   function handleBoxCreate(box: BoxRegion) {
     addRegion({ timestamp: currentTime, ...box })
@@ -95,102 +106,144 @@ export function BlurEditor({ episode }: BlurEditorProps) {
 
   return (
     <div className="flex flex-col gap-3 border-t pt-3">
-      <h3 className="text-sm font-medium">Blur editor</h3>
+      <h3 className="text-sm font-medium">Blur</h3>
 
-      <div className="flex flex-col gap-4 lg:flex-row">
-        {/* Left: tool rail — region list, save/delete, render */}
-        <div className="flex w-full flex-col gap-3 lg:w-64 lg:shrink-0">
-          <div className="flex flex-col gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Regions</span>
-            <div className="flex flex-wrap items-center gap-2">
-              {regions.map((region, index) => (
-                <Button
-                  key={region.id ?? `new-${index}`}
-                  type="button"
-                  size="sm"
-                  variant={selectedIndex === index ? 'default' : 'outline'}
-                  onClick={() => setSelectedIndex(index)}
-                >
-                  Region {index + 1} ({region.keyframes.length} kf)
-                </Button>
-              ))}
-              <Button type="button" size="sm" variant="outline" onClick={() => setSelectedIndex(null)}>
-                + New region (draw on video)
-              </Button>
-            </div>
+      {/* Video canvas — full container width */}
+      <BlurCanvas
+        episodeId={episode.id}
+        videoWidth={videoWidth}
+        videoHeight={videoHeight}
+        currentTime={currentTime}
+        isPlaying={isPlaying}
+        activeBox={activeBox}
+        onTimeUpdate={setCurrentTime}
+        onBoxCreate={handleBoxCreate}
+        onBoxChange={handleBoxChange}
+        hasBlurredVideo={hasBlurredVideo}
+      />
+
+      <Timeline
+        currentTime={currentTime}
+        duration={duration}
+        isPlaying={isPlaying}
+        onSeek={handleSeek}
+        onTogglePlay={() => setIsPlaying((p) => !p)}
+        keyframes={selectedRegion?.keyframes ?? []}
+        onAddKeyframeHere={handleAddKeyframeHere}
+        onRemoveKeyframe={(timestamp) => {
+          if (selectedIndex !== null) removeKeyframe(selectedIndex, timestamp)
+        }}
+        addDisabled={selectedIndex === null || !activeBox}
+      />
+
+      {/* 3-column control cards */}
+      <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
+
+        {/* ── Card 1: Blur regions ── */}
+        <div className="flex flex-col gap-2.5 rounded-lg border p-3">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-indigo-500" />
+            <span className="text-xs font-semibold">Vùng blur</span>
           </div>
 
-          {selectedRegion ? (
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {regions.map((region, index) => (
+              <button
+                key={region.id ?? `new-${index}`}
+                type="button"
+                onClick={() => setSelectedIndex(index)}
+                className={`rounded px-2 py-0.5 text-xs transition-colors ${
+                  selectedIndex === index
+                    ? 'bg-indigo-500 text-white'
+                    : 'border border-muted-foreground/30 text-muted-foreground hover:border-indigo-400 hover:text-foreground'
+                }`}
+              >
+                Vùng {index + 1}
+                <span className="ml-1 opacity-60">({region.keyframes.length}kf)</span>
+              </button>
+            ))}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-6 px-2 text-xs"
+              disabled={videoWidth <= 0 || videoHeight <= 0}
+              onClick={handleAddNewRegion}
+            >
+              + Thêm
+            </Button>
+          </div>
+
+          {selectedRegion && (
+            <div className="flex items-center gap-1.5">
               <Button
                 type="button"
                 size="sm"
+                className="h-7 flex-1 text-xs"
                 disabled={isSaving || selectedRegion.keyframes.length === 0}
                 onClick={() => selectedIndex !== null && saveRegion(selectedIndex)}
               >
-                {isSaving ? 'Saving...' : 'Save region'}
+                {isSaving ? 'Đang lưu...' : '✓ Lưu vùng'}
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="destructive"
+                className="h-7 px-2.5 text-xs"
                 onClick={() => selectedIndex !== null && removeRegion(selectedIndex)}
               >
-                Delete region
+                Xóa
               </Button>
             </div>
-          ) : null}
-          {saveError ? (
-            <Alert variant="destructive">
-              <AlertTitle>Could not save region</AlertTitle>
-              <AlertDescription>{saveError.message}</AlertDescription>
+          )}
+
+          {saveError && (
+            <Alert variant="destructive" className="py-2">
+              <AlertDescription className="text-xs">{saveError.message}</AlertDescription>
             </Alert>
-          ) : null}
+          )}
+        </div>
 
-          <Separator />
 
+        {/* ── Card 3: Render blur ── */}
+        <div className="flex flex-col gap-2.5 rounded-lg border p-3">
           <div className="flex items-center gap-2">
-            <Button type="button" size="sm" variant="outline" disabled={isRendering} onClick={() => renderRegions()}>
-              {isRendering ? 'Starting...' : 'Render'}
-            </Button>
+            <span className="h-2 w-2 rounded-full bg-orange-500" />
+            <span className="text-xs font-semibold">Render blur</span>
           </div>
-          {renderError ? (
-            <Alert variant="destructive">
-              <AlertTitle>Could not start render</AlertTitle>
-              <AlertDescription>{renderError.message}</AlertDescription>
+
+          <Button
+            type="button"
+            size="sm"
+            disabled={isRendering || regions.length === 0}
+            onClick={() => renderRegions()}
+            title="Tạo video mới với các vùng đã chọn bị làm mờ bằng ffmpeg"
+          >
+            {isRendering ? 'Đang render...' : '▶ Áp hiệu ứng blur'}
+          </Button>
+
+          {regions.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              Cần lưu ít nhất 1 vùng trước.
+            </p>
+          )}
+
+          {hasBlurredVideo && !isRendering && !renderJobId && (
+            <p className="text-xs text-green-600 dark:text-green-400">
+              ✓ Đã render. Bấm "Đã blur" trên video để xem kết quả.
+            </p>
+          )}
+
+          {renderError && (
+            <Alert variant="destructive" className="py-2">
+              <AlertTitle className="text-xs font-semibold">Render thất bại</AlertTitle>
+              <AlertDescription className="text-xs">{renderError.message}</AlertDescription>
             </Alert>
-          ) : null}
-          {renderJobId ? <JobProgress jobId={renderJobId} onTerminal={handleRenderTerminal} /> : null}
+          )}
+
+          {renderJobId && <JobProgress jobId={renderJobId} onTerminal={handleRenderTerminal} />}
         </div>
 
-        {/* Right: video preview + timeline, CapCut-style */}
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <BlurCanvas
-            episodeId={episode.id}
-            videoWidth={videoWidth}
-            videoHeight={videoHeight}
-            currentTime={currentTime}
-            isPlaying={isPlaying}
-            activeBox={activeBox}
-            onTimeUpdate={setCurrentTime}
-            onBoxCreate={handleBoxCreate}
-            onBoxChange={handleBoxChange}
-          />
-
-          <Timeline
-            currentTime={currentTime}
-            duration={duration}
-            isPlaying={isPlaying}
-            onSeek={handleSeek}
-            onTogglePlay={() => setIsPlaying((playing) => !playing)}
-            keyframes={selectedRegion?.keyframes ?? []}
-            onAddKeyframeHere={handleAddKeyframeHere}
-            onRemoveKeyframe={(timestamp) => {
-              if (selectedIndex !== null) removeKeyframe(selectedIndex, timestamp)
-            }}
-            addDisabled={selectedIndex === null || !activeBox}
-          />
-        </div>
       </div>
     </div>
   )

@@ -14,6 +14,6 @@ describe('App', () => {
 
     renderWithProviders(<App />)
 
-    expect(await screen.findByRole('heading', { name: /projects/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^dự án$/i })).toBeInTheDocument()
   })
 })

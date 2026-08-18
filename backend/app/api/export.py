@@ -6,9 +6,11 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.models.asset_file import AssetFile
-from app.models.enums import AssetType, JobStatus, JobType
+from app.models.blur_region import BlurRegion
+from app.models.enums import AssetType, JobStatus, JobType, SubtitleLanguage
 from app.models.episode import Episode
 from app.models.job import Job
+from app.models.subtitle_track import SubtitleTrack
 from app.schemas.export_config import ExportConfig, ExportResponse, ExportResult
 from app.tasks.export_tasks import export_episode_task
 
@@ -24,11 +26,41 @@ def _get_latest_asset(db: Session, episode_id: int, asset_type: AssetType) -> As
     )
 
 
+def _check_export_prerequisites(db: Session, episode_id: int) -> list[str]:
+    """Return list of missing prerequisite warnings."""
+    warnings = []
+
+    has_blur_regions = db.query(BlurRegion).filter(BlurRegion.episode_id == episode_id).first() is not None
+    has_blurred_video = _get_latest_asset(db, episode_id, AssetType.BLURRED_VIDEO) is not None
+    if has_blur_regions and not has_blurred_video:
+        warnings.append("Có vùng blur đã cấu hình nhưng chưa render — chạy Render Blur trước khi export")
+
+    has_vi_track = (
+        db.query(SubtitleTrack)
+        .filter(SubtitleTrack.episode_id == episode_id, SubtitleTrack.language == SubtitleLanguage.VI)
+        .first()
+        is not None
+    )
+    has_burned_video = _get_latest_asset(db, episode_id, AssetType.BURNED_VIDEO) is not None
+    if has_vi_track and not has_burned_video:
+        warnings.append("Có subtitle VI nhưng chưa burn vào video — chạy Burn Subtitle trước khi export")
+
+    has_narration = _get_latest_asset(db, episode_id, AssetType.NARRATION_AUDIO) is not None
+    if has_vi_track and not has_narration:
+        warnings.append("Có subtitle VI nhưng chưa tạo thuyết minh TTS — chạy TTS trước khi export")
+
+    return warnings
+
+
 @router.post("/episodes/{episode_id}/export", response_model=ExportResponse)
 def export_episode(episode_id: int, payload: ExportConfig, db: Session = Depends(get_db)) -> ExportResponse:
     episode = db.get(Episode, episode_id)
     if episode is None:
         raise HTTPException(status_code=404, detail="episode not found")
+
+    missing = _check_export_prerequisites(db, episode_id)
+    if missing:
+        raise HTTPException(status_code=409, detail={"missing_prerequisites": missing})
 
     job = Job(episode_id=episode_id, job_type=JobType.EXPORT, status=JobStatus.PENDING)
     db.add(job)

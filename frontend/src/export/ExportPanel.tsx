@@ -19,14 +19,33 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 
 const RESOLUTION_OPTIONS: { value: string; label: string }[] = [
   { value: 'source', label: 'Giữ nguyên gốc' },
-  { value: '1920x1080', label: '1920x1080' },
-  { value: '1280x720', label: '1280x720' },
+  { value: '1920x1080', label: '1920×1080 (Full HD)' },
+  { value: '1280x720', label: '1280×720 (HD)' },
 ]
 
 const BACKGROUND_MODE_OPTIONS: { value: ExportConfig['background_mode']; label: string }[] = [
   { value: 'keep_low', label: 'Giữ âm gốc nhỏ' },
   { value: 'mute', label: 'Tắt âm gốc' },
 ]
+
+function PrerequisiteError({ error }: { error: Error }) {
+  try {
+    const parsed = JSON.parse(error.message)
+    const detail = parsed?.detail ?? parsed
+    if (detail?.missing_prerequisites) {
+      return (
+        <ul className="list-disc pl-4 space-y-1">
+          {(detail.missing_prerequisites as string[]).map((msg, i) => (
+            <li key={i}>{msg}</li>
+          ))}
+        </ul>
+      )
+    }
+  } catch {
+    // not JSON, fall through
+  }
+  return <>{error.message}</>
+}
 
 interface ExportPanelProps {
   episode: Episode
@@ -64,16 +83,16 @@ export function ExportPanel({ episode }: ExportPanelProps) {
 
   return (
     <div className="flex flex-col gap-3 border-t pt-3">
-      <h3 className="text-sm font-medium">Xuất video</h3>
+      <h3 className="text-sm font-medium">Cài đặt xuất video</h3>
 
       <div className="flex flex-col gap-3 md:flex-row md:flex-wrap">
         <div className="flex flex-col gap-2">
-          <Label htmlFor={`export-resolution-${episode.id}`}>Resolution</Label>
+          <Label htmlFor={`export-resolution-${episode.id}`}>Độ phân giải</Label>
           <Select
             value={config.resolution ?? 'source'}
             onValueChange={(value) => updateConfig('resolution', value === 'source' ? null : value)}
           >
-            <SelectTrigger id={`export-resolution-${episode.id}`} className="w-44">
+            <SelectTrigger id={`export-resolution-${episode.id}`} className="w-48">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -106,7 +125,7 @@ export function ExportPanel({ episode }: ExportPanelProps) {
         </div>
 
         <div className="flex flex-col gap-2">
-          <Label htmlFor={`export-genre-${episode.id}`}>Thể loại</Label>
+          <Label htmlFor={`export-genre-${episode.id}`}>Thể loại nội dung</Label>
           <Input
             id={`export-genre-${episode.id}`}
             value={config.genre}
@@ -122,19 +141,23 @@ export function ExportPanel({ episode }: ExportPanelProps) {
           id={`export-series-context-${episode.id}`}
           value={config.series_context ?? ''}
           onChange={(event) => updateConfig('series_context', event.target.value || null)}
+          placeholder="Ví dụ: Series review ẩm thực tại Trung Quốc, phong cách hài hước và gần gũi, nhắm đến khán giả 18-30 tuổi..."
+          rows={2}
         />
       </div>
 
       <div>
         <Button type="button" size="sm" disabled={exportMutation.isPending} onClick={() => exportMutation.mutate()}>
-          {exportMutation.isPending ? 'Starting...' : 'Export'}
+          {exportMutation.isPending ? 'Đang bắt đầu...' : '🚀 Xuất video'}
         </Button>
       </div>
 
       {exportMutation.isError ? (
         <Alert variant="destructive">
-          <AlertTitle>Không thể bắt đầu export</AlertTitle>
-          <AlertDescription>{(exportMutation.error as Error).message}</AlertDescription>
+          <AlertTitle>Không thể xuất video</AlertTitle>
+          <AlertDescription>
+            <PrerequisiteError error={exportMutation.error as Error} />
+          </AlertDescription>
         </Alert>
       ) : null}
 
@@ -157,40 +180,74 @@ interface ExportResultViewProps {
   result: ExportResult
 }
 
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false)
+
+  async function handleCopy() {
+    await navigator.clipboard.writeText(text)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  return (
+    <Button type="button" variant="outline" size="sm" onClick={handleCopy} className="shrink-0">
+      {copied ? '✓ Đã sao chép' : `📋 ${label}`}
+    </Button>
+  )
+}
+
 function ExportResultView({ episodeId, result }: ExportResultViewProps) {
   const [title, setTitle] = useState(result.title)
   const [description, setDescription] = useState(result.description)
   const [thumbnailPrompt, setThumbnailPrompt] = useState(result.thumbnail_prompt)
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border p-3">
+    <div className="flex flex-col gap-4 rounded-md border p-4">
+      <p className="text-sm font-medium text-green-600 dark:text-green-400">✅ Xuất video thành công!</p>
+
       <div className="flex flex-col gap-2">
-        <Label htmlFor={`export-result-title-${episodeId}`}>Title</Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor={`export-result-title-${episodeId}`}>Tiêu đề video</Label>
+          <CopyButton text={title} label="Sao chép tiêu đề" />
+        </div>
         <Input id={`export-result-title-${episodeId}`} value={title} onChange={(event) => setTitle(event.target.value)} />
       </div>
+
       <div className="flex flex-col gap-2">
-        <Label htmlFor={`export-result-description-${episodeId}`}>Description</Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor={`export-result-description-${episodeId}`}>Mô tả video</Label>
+          <CopyButton text={description} label="Sao chép mô tả" />
+        </div>
         <Textarea
           id={`export-result-description-${episodeId}`}
           value={description}
           onChange={(event) => setDescription(event.target.value)}
+          rows={4}
         />
       </div>
+
       <div className="flex flex-col gap-2">
-        <Label htmlFor={`export-result-thumbnail-${episodeId}`}>Thumbnail prompt</Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor={`export-result-thumbnail-${episodeId}`}>Prompt tạo thumbnail (AI)</Label>
+          <CopyButton text={thumbnailPrompt} label="Sao chép prompt" />
+        </div>
+        <p className="text-xs text-muted-foreground">Dán prompt này vào Midjourney, DALL·E, hoặc Ideogram để tạo thumbnail.</p>
         <Textarea
           id={`export-result-thumbnail-${episodeId}`}
           value={thumbnailPrompt}
           onChange={(event) => setThumbnailPrompt(event.target.value)}
+          rows={4}
         />
       </div>
-      <a
-        href={`${API_BASE_URL}/episodes/${episodeId}/final-video`}
-        download
-        className="text-sm font-medium text-primary underline underline-offset-4"
-      >
-        Tải video final
-      </a>
+
+      <div className="flex items-center gap-3">
+        <a href={`${API_BASE_URL}/episodes/${episodeId}/final-video`} download>
+          <Button type="button" variant="default" size="sm">
+            ⬇️ Tải video final
+          </Button>
+        </a>
+        <p className="text-xs text-muted-foreground">File MP4 đã ghép phụ đề và thuyết minh.</p>
+      </div>
     </div>
   )
 }

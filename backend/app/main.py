@@ -1,3 +1,6 @@
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -15,10 +18,36 @@ from app.api.tts import router as tts_router
 from app.api.videos import router as videos_router
 from app.api.websocket import router as websocket_router
 from app.core.config import get_settings
+from app.core.db import SessionLocal
+from app.models.base import utcnow
+from app.models.job import Job, JobStatus
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
 
-app = FastAPI(title=settings.app_name)
+
+def _recover_zombie_jobs() -> None:
+    db = SessionLocal()
+    try:
+        stuck = db.query(Job).filter(Job.status == JobStatus.RUNNING).all()
+        if stuck:
+            logger.warning(f"Recovering {len(stuck)} zombie job(s) left RUNNING from previous process")
+            for job in stuck:
+                job.status = JobStatus.FAILED
+                job.error_message = "Worker process died unexpectedly. Retry to continue."
+                job.finished_at = utcnow()
+            db.commit()
+    finally:
+        db.close()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    _recover_zombie_jobs()
+    yield
+
+
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

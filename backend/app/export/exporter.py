@@ -13,6 +13,16 @@ from app.video.ffmpeg_runner import run_ffmpeg
 
 _VIDEO_PRIORITY = [AssetType.BURNED_VIDEO, AssetType.BLURRED_VIDEO, AssetType.RAW_VIDEO]
 
+_SHORTHAND_MAP = {"1080p": "-2:1080", "720p": "-2:720", "480p": "-2:480", "360p": "-2:360"}
+
+
+def _resolve_scale_value(resolution: str) -> str:
+    if resolution in _SHORTHAND_MAP:
+        return _SHORTHAND_MAP[resolution]
+    if "x" in resolution:
+        return resolution.replace("x", ":")
+    return resolution
+
 
 def pick_best_video_asset(db: Session, episode_id: int) -> AssetFile:
     for asset_type in _VIDEO_PRIORITY:
@@ -52,13 +62,18 @@ def export_final_video(episode_id: int, config: ExportConfig, job_id: int, db: S
         muxed_path = Path(video_asset.file_path)
 
     final_path = work_dir / "final_export.mp4"
-    args = [
-        "-i", str(muxed_path),
-        "-c:v", config.video_codec, "-b:v", config.video_bitrate,
-        "-c:a", "aac", "-b:a", config.audio_bitrate,
-    ]
-    if config.resolution:
-        args += ["-vf", f"scale={config.resolution}"]
+    needs_reencode = narration_asset is not None or config.resolution is not None
+    if needs_reencode:
+        args = [
+            "-i", str(muxed_path),
+            "-c:v", config.video_codec, "-b:v", config.video_bitrate,
+            "-c:a", "aac", "-b:a", config.audio_bitrate,
+        ]
+        if config.resolution:
+            scale_value = _resolve_scale_value(config.resolution)
+            args += ["-vf", f"scale={scale_value}"]
+    else:
+        args = ["-i", str(muxed_path), "-c", "copy"]
     args += [str(final_path)]
 
     duration = probe_video_metadata(Path(video_asset.file_path)).duration_seconds

@@ -2,6 +2,36 @@
 
 Công cụ nội bộ chạy local: tải video từ Douyin/Bilibili → speech-to-text → dịch Trung-Việt → blur → burn Vietsub → thuyết minh TTS đồng bộ → xuất video + content/thumbnail prompt.
 
+## 🐳 Chạy bằng Docker (khuyến nghị)
+
+Yêu cầu: **Docker Desktop** đã cài và đang chạy.
+
+```bash
+# 1. Tạo file secrets từ template
+cp .env.docker.example .env.docker
+# Mở .env.docker, điền OPENROUTER_API_KEY của bạn
+
+# 2. Build và khởi động toàn bộ app
+docker compose up -d --build
+
+# 3. Mở trình duyệt
+#    http://localhost
+```
+
+Để xem log:
+```bash
+docker compose logs -f
+```
+
+Để dừng:
+```bash
+docker compose down
+```
+
+Dữ liệu (video, SQLite) được lưu trong Docker volume `app-data` — không mất khi restart.
+
+---
+
 Xem [`PLAN.md`](./PLAN.md) để biết kế hoạch triển khai theo từng Phase.
 
 ## Kiến trúc

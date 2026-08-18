@@ -38,15 +38,15 @@ describe('SubtitleBurnPanel', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders nothing when there is no vi subtitle track yet', async () => {
+  it('shows a placeholder when there is no vi subtitle track yet', async () => {
     vi.spyOn(subtitlesApi, 'listSubtitles').mockResolvedValue([])
 
-    const { container } = renderWithProviders(<SubtitleBurnPanel episode={EPISODE} />)
+    renderWithProviders(<SubtitleBurnPanel episode={EPISODE} />)
 
     await waitFor(() => {
       expect(subtitlesApi.listSubtitles).toHaveBeenCalledWith(1)
     })
-    expect(container).toBeEmptyDOMElement()
+    expect(await screen.findByText(/cần hoàn thành/i)).toBeInTheDocument()
   })
 
   it('starts a burn with the default style and shows JobProgress', async () => {
@@ -56,7 +56,7 @@ describe('SubtitleBurnPanel', () => {
 
     renderWithProviders(<SubtitleBurnPanel episode={EPISODE} />)
 
-    await user.click(await screen.findByRole('button', { name: /^burn$/i }))
+    await user.click(await screen.findByRole('button', { name: /ghép phụ đề vào video/i }))
 
     await waitFor(() => {
       expect(burnSpy.mock.calls[0][0]).toBe(1)
@@ -72,10 +72,10 @@ describe('SubtitleBurnPanel', () => {
 
     renderWithProviders(<SubtitleBurnPanel episode={EPISODE} />)
 
-    const fontInput = await screen.findByLabelText('Font family')
+    const fontInput = await screen.findByLabelText('Font chữ')
     await user.clear(fontInput)
     await user.type(fontInput, 'Be Vietnam Pro')
-    await user.click(screen.getByRole('button', { name: /^burn$/i }))
+    await user.click(screen.getByRole('button', { name: /ghép phụ đề vào video/i }))
 
     await waitFor(() => {
       expect(burnSpy.mock.calls[0][1]).toEqual({
@@ -92,7 +92,7 @@ describe('SubtitleBurnPanel', () => {
 
     renderWithProviders(<SubtitleBurnPanel episode={EPISODE} />)
 
-    await user.click(await screen.findByRole('button', { name: /^burn$/i }))
+    await user.click(await screen.findByRole('button', { name: /ghép phụ đề vào video/i }))
 
     expect(await screen.findByText('font missing')).toBeInTheDocument()
   })

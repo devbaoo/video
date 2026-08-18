@@ -1,5 +1,7 @@
+import json
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +24,17 @@ class Settings(BaseSettings):
     douyin_tiktok_api_base_url: str = "http://localhost:8001"
     min_download_resolution_height: int = 720
     cors_allowed_origins: list[str] = ["http://localhost:5173"]
+
+    @field_validator("cors_allowed_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, v: object) -> object:
+        if isinstance(v, str):
+            stripped = v.strip()
+            try:
+                return json.loads(stripped)
+            except json.JSONDecodeError:
+                return [o.strip() for o in stripped.split(",") if o.strip()]
+        return v
 
     whisper_model_size: str = "large-v3-turbo"
     whisper_device: str = "auto"
