@@ -21,6 +21,7 @@ class JobType(str, enum.Enum):
     SUBTITLE_BURN = "subtitle_burn"
     TTS = "tts"
     EXPORT = "export"
+    AUTO_PIPELINE = "auto_pipeline"
 
 
 class JobStatus(str, enum.Enum):
@@ -40,6 +41,7 @@ class SubtitleSource(str, enum.Enum):
     ASR = "asr"
     IMPORT = "import"
     TRANSLATED = "translated"
+    TTS_SYNCED = "tts_synced"  # re-timestamped to match actual narration audio placement
 
 
 class AssetType(str, enum.Enum):
@@ -49,3 +51,4 @@ class AssetType(str, enum.Enum):
     NARRATION_AUDIO = "narration_audio"
     FINAL_VIDEO = "final_video"
     THUMBNAIL_PROMPT = "thumbnail_prompt"
+    THUMBNAIL_IMAGE = "thumbnail_image"

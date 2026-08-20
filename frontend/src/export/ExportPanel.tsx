@@ -24,8 +24,9 @@ const RESOLUTION_OPTIONS: { value: string; label: string }[] = [
 ]
 
 const BACKGROUND_MODE_OPTIONS: { value: ExportConfig['background_mode']; label: string }[] = [
+  { value: 'vocal_remove', label: 'Xóa giọng gốc, giữ tiếng game' },
   { value: 'keep_low', label: 'Giữ âm gốc nhỏ' },
-  { value: 'mute', label: 'Tắt âm gốc' },
+  { value: 'mute', label: 'Tắt hết âm gốc' },
 ]
 
 function PrerequisiteError({ error }: { error: Error }) {

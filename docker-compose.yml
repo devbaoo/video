@@ -12,6 +12,19 @@ services:
     networks:
       - video-localization
 
+  douyin-api:
+    image: evil0ctal/douyin_tiktok_download_api:latest
+    container_name: video-localization-douyin-api
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:80/docs', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - video-localization
+
   backend:
     build:
       context: ./backend
@@ -29,8 +42,12 @@ services:
       CORS_ALLOWED_ORIGINS: '["http://localhost","http://localhost:80"]'
       STORAGE_DIR: "/app/data/storage"
       COOKIES_DIR: "/app/data/cookies"
+      TORCH_HOME: "/app/data/torch_cache"
+      DOUYIN_TIKTOK_API_BASE_URL: "http://douyin-api:80"
     depends_on:
       redis:
+        condition: service_healthy
+      douyin-api:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8123/health"]
@@ -58,10 +75,14 @@ services:
       WHISPER_MODEL_SIZE: "large-v3-turbo"
       STORAGE_DIR: "/app/data/storage"
       COOKIES_DIR: "/app/data/cookies"
+      TORCH_HOME: "/app/data/torch_cache"
+      DOUYIN_TIKTOK_API_BASE_URL: "http://douyin-api:80"
     depends_on:
       redis:
         condition: service_healthy
       backend:
+        condition: service_healthy
+      douyin-api:
         condition: service_healthy
     networks:
       - video-localization

@@ -52,11 +52,20 @@ def export_final_video(episode_id: int, config: ExportConfig, job_id: int, db: S
         .first()
     )
 
+    # Read video_speed_factor from narration metadata
+    video_speed_factor = 1.0
+    if narration_asset and narration_asset.metadata_json:
+        video_speed_factor = narration_asset.metadata_json.get("video_speed_factor", 1.0)
+
     work_dir = get_episode_dir(episode_id)
     if narration_asset:
         muxed_path = work_dir / "muxed_pre_encode.mp4"
         mix_with_background(
-            Path(video_asset.file_path), Path(narration_asset.file_path), config.background_mode, muxed_path
+            Path(video_asset.file_path),
+            Path(narration_asset.file_path),
+            config.background_mode,
+            muxed_path,
+            video_speed_factor=video_speed_factor,
         )
     else:
         muxed_path = Path(video_asset.file_path)
@@ -77,5 +86,6 @@ def export_final_video(episode_id: int, config: ExportConfig, job_id: int, db: S
     args += [str(final_path)]
 
     duration = probe_video_metadata(Path(video_asset.file_path)).duration_seconds
-    run_ffmpeg(args, total_duration_seconds=duration, on_progress=lambda p: _update_job_progress(db, job_id, p))
+    final_duration = duration / video_speed_factor
+    run_ffmpeg(args, total_duration_seconds=final_duration, on_progress=lambda p: _update_job_progress(db, job_id, p))
     return final_path

@@ -14,6 +14,15 @@ from app.models.subtitle_track import SubtitleTrack
 from app.schemas.export_config import ExportConfig, ExportResponse, ExportResult
 from app.tasks.export_tasks import export_episode_task
 
+
+def _get_latest_vi_track(db: Session, episode_id: int) -> SubtitleTrack | None:
+    return (
+        db.query(SubtitleTrack)
+        .filter(SubtitleTrack.episode_id == episode_id, SubtitleTrack.language == SubtitleLanguage.VI)
+        .order_by(SubtitleTrack.id.desc())
+        .first()
+    )
+
 router = APIRouter()
 
 
@@ -41,9 +50,6 @@ def _check_export_prerequisites(db: Session, episode_id: int) -> list[str]:
         .first()
         is not None
     )
-    has_burned_video = _get_latest_asset(db, episode_id, AssetType.BURNED_VIDEO) is not None
-    if has_vi_track and not has_burned_video:
-        warnings.append("Có subtitle VI nhưng chưa burn vào video — chạy Burn Subtitle trước khi export")
 
     has_narration = _get_latest_asset(db, episode_id, AssetType.NARRATION_AUDIO) is not None
     if has_vi_track and not has_narration:
@@ -80,15 +86,28 @@ def get_export_result(episode_id: int, db: Session = Depends(get_db)) -> ExportR
     if final_video_asset is None:
         raise HTTPException(status_code=404, detail="no export result found for episode — run export first")
 
-    thumbnail_asset = _get_latest_asset(db, episode_id, AssetType.THUMBNAIL_PROMPT)
+    thumbnail_prompt_asset = _get_latest_asset(db, episode_id, AssetType.THUMBNAIL_PROMPT)
+    thumbnail_image_asset = _get_latest_asset(db, episode_id, AssetType.THUMBNAIL_IMAGE)
 
     metadata = final_video_asset.metadata_json or {}
     return ExportResult(
         final_video_path=final_video_asset.file_path,
         title=metadata.get("title", ""),
         description=metadata.get("description", ""),
-        thumbnail_prompt=(thumbnail_asset.metadata_json or {}).get("prompt", "") if thumbnail_asset else "",
+        thumbnail_prompt=(thumbnail_prompt_asset.metadata_json or {}).get("prompt", "") if thumbnail_prompt_asset else "",
+        has_thumbnail_image=thumbnail_image_asset is not None,
     )
+
+
+@router.get("/episodes/{episode_id}/vi-srt")
+def get_vi_srt(episode_id: int, db: Session = Depends(get_db)) -> FileResponse:
+    track = _get_latest_vi_track(db, episode_id)
+    if track is None:
+        raise HTTPException(status_code=404, detail="no VI subtitle track found for episode")
+    path = Path(track.file_path)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="VI SRT file missing on disk")
+    return FileResponse(path, media_type="text/plain; charset=utf-8", filename="subtitle_vi.srt")
 
 
 @router.get("/episodes/{episode_id}/final-video")
@@ -101,3 +120,15 @@ def get_final_video(episode_id: int, db: Session = Depends(get_db)) -> FileRespo
     if not path.is_file():
         raise HTTPException(status_code=404, detail="final video file missing on disk")
     return FileResponse(path, media_type="video/mp4", filename="final_export.mp4")
+
+
+@router.get("/episodes/{episode_id}/thumbnail")
+def get_thumbnail(episode_id: int, db: Session = Depends(get_db)) -> FileResponse:
+    asset = _get_latest_asset(db, episode_id, AssetType.THUMBNAIL_IMAGE)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="no thumbnail image found for episode")
+
+    path = Path(asset.file_path)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="thumbnail image file missing on disk")
+    return FileResponse(path, media_type="image/png", filename="thumbnail.png")

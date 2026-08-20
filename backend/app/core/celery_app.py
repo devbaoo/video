@@ -16,6 +16,7 @@ celery_app = Celery(
         "app.tasks.subtitle_burn_tasks",
         "app.tasks.tts_tasks",
         "app.tasks.export_tasks",
+        "app.tasks.auto_pipeline_task",
     ],
 )
 

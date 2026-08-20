@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createEpisode, listEpisodes, type Episode, type Job } from '@/api/episodes'
+import { createEpisode, listEpisodes, startAutoPipeline, type Episode, type Job } from '@/api/episodes'
 import { retryJob } from '@/api/jobs'
 import { importSubtitle, listSubtitles, transcribeEpisode, type SubtitleLine } from '@/api/subtitles'
 import { translateTrack, updateSubtitleLine } from '@/api/translations'
@@ -19,6 +19,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
+import { AutoEpisodeCard } from '@/components/AutoEpisodeCard'
 
 const ACTIVE_JOB_STATUSES: Job['status'][] = ['pending', 'running', 'retrying']
 
@@ -431,8 +432,13 @@ interface ProjectDetailPageProps {
 
 export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps) {
   const queryClient = useQueryClient()
+  const [isAutoMode, setIsAutoMode] = useState(false)
   const [sourceUrl, setSourceUrl] = useState('')
   const [episodeNumberInput, setEpisodeNumberInput] = useState('')
+  const [autoVoice, setAutoVoice] = useState('sweet-female-vietnamese')
+  const [autoTone, setAutoTone] = useState('neutral')
+  const [autoModel, setAutoModel] = useState(DEFAULT_MODEL)
+  const [autoBgMode, setAutoBgMode] = useState<'keep_low' | 'mute' | 'vocal_remove'>('vocal_remove')
 
   const episodesQuery = useQuery({
     queryKey: ['episodes', projectId],
@@ -450,6 +456,31 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
   const createEpisodeMutation = useMutation({
     mutationFn: ({ url, episodeNumber }: { url: string; episodeNumber: number | null }) =>
       createEpisode(projectId, { source_url: url, episode_number: episodeNumber }),
+    onSuccess: () => {
+      setSourceUrl('')
+      setEpisodeNumberInput('')
+      queryClient.invalidateQueries({ queryKey: ['episodes', projectId] })
+    },
+  })
+
+  const autoPipelineMutation = useMutation({
+    mutationFn: ({
+      url,
+      episodeNumber,
+    }: {
+      url: string
+      episodeNumber: number | null
+    }) =>
+      startAutoPipeline(projectId, {
+        source_url: url,
+        episode_number: episodeNumber,
+        config: {
+          voice: autoVoice,
+          tone: autoTone,
+          translation_model: autoModel,
+          background_mode: autoBgMode,
+        },
+      }),
     onSuccess: () => {
       setSourceUrl('')
       setEpisodeNumberInput('')
@@ -486,7 +517,11 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
     event.preventDefault()
     if (!sourceUrl.trim()) return
     const episodeNumber = episodeNumberInput.trim() ? parseInt(episodeNumberInput.trim(), 10) : null
-    createEpisodeMutation.mutate({ url: sourceUrl.trim(), episodeNumber })
+    if (isAutoMode) {
+      autoPipelineMutation.mutate({ url: sourceUrl.trim(), episodeNumber })
+    } else {
+      createEpisodeMutation.mutate({ url: sourceUrl.trim(), episodeNumber })
+    }
   }
 
   function handleJobTerminal() {
@@ -510,7 +545,38 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
       {/* Add new episode */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">➕ Thêm tập mới</CardTitle>
+          <CardTitle className="flex items-center justify-between text-base">
+            <span>➕ Thêm tập mới</span>
+            <div className="flex items-center gap-1 rounded-lg border p-1 text-sm">
+              <button
+                type="button"
+                onClick={() => setIsAutoMode(false)}
+                className={`rounded px-3 py-1 transition-colors ${
+                  !isAutoMode
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Thủ công
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAutoMode(true)}
+                className={`rounded px-3 py-1 transition-colors ${
+                  isAutoMode
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                ⚡ Tự động
+              </button>
+            </div>
+          </CardTitle>
+          {isAutoMode && (
+            <p className="text-xs text-muted-foreground">
+              Tự động chạy toàn bộ: Tải video → STT → Dịch tiếng Việt → TTS thuyết minh → Xuất video. Bỏ qua blur và burn subtitle.
+            </p>
+          )}
         </CardHeader>
         <CardContent>
           <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
@@ -539,13 +605,90 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
                 className="w-32"
               />
             </div>
-            {createEpisodeMutation.isError && (
+
+            {isAutoMode && (
+              <>
+                <Separator />
+                <p className="text-sm font-medium">Cài đặt tự động</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="flex flex-col gap-1">
+                    <Label>Giọng thuyết minh</Label>
+                    <Select value={autoVoice} onValueChange={setAutoVoice}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="sweet-female-vietnamese">Xkiro — Nữ (sweet)</SelectItem>
+                        <SelectItem value="confident-male-vietnamese">Xkiro — Nam (confident)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <Label>Tông dịch</Label>
+                    <Select value={autoTone} onValueChange={setAutoTone}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {TONE_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <Label>Model dịch</Label>
+                    <Select value={autoModel} onValueChange={setAutoModel}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {MODEL_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <Label>Âm nền</Label>
+                    <Select value={autoBgMode} onValueChange={(v) => setAutoBgMode(v as 'keep_low' | 'mute' | 'vocal_remove')}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="vocal_remove">Xóa giọng gốc, giữ tiếng game</SelectItem>
+                        <SelectItem value="mute">Tắt hết âm gốc</SelectItem>
+                        <SelectItem value="keep_low">Giữ âm gốc nhỏ</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {(createEpisodeMutation.isError || autoPipelineMutation.isError) && (
               <Alert variant="destructive">
-                <AlertDescription>{(createEpisodeMutation.error as Error).message}</AlertDescription>
+                <AlertDescription>
+                  {((isAutoMode ? autoPipelineMutation.error : createEpisodeMutation.error) as Error)?.message}
+                </AlertDescription>
               </Alert>
             )}
-            <Button type="submit" disabled={createEpisodeMutation.isPending} className="w-fit">
-              {createEpisodeMutation.isPending ? 'Đang tạo...' : '⬇️ Tải video'}
+            <Button
+              type="submit"
+              disabled={isAutoMode ? autoPipelineMutation.isPending : createEpisodeMutation.isPending}
+              className="w-fit"
+            >
+              {isAutoMode
+                ? autoPipelineMutation.isPending
+                  ? 'Đang khởi động...'
+                  : '⚡ Bắt đầu tự động'
+                : createEpisodeMutation.isPending
+                  ? 'Đang tạo...'
+                  : '⬇️ Tải video'}
             </Button>
           </form>
         </CardContent>
@@ -568,8 +711,28 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
         </div>
       ) : (
         episodes.map((episode) => {
+          const autoJob = latestJobOfType(episode, 'auto_pipeline')
           const latestDownloadJob = latestJobOfType(episode, 'download')
           const isReady = episode.status === 'ready'
+
+          // Auto mode episode: simplified view with progress + download
+          if (autoJob) {
+            return (
+              <Card key={episode.id} className="overflow-hidden">
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center gap-2 text-sm">
+                    <Badge variant="secondary" className="shrink-0">⚡ Auto</Badge>
+                    {episode.episode_number != null && (
+                      <span className="text-muted-foreground">Tập {episode.episode_number}</span>
+                    )}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <AutoEpisodeCard episode={episode} autoJob={autoJob} />
+                </CardContent>
+              </Card>
+            )
+          }
 
           return (
             <Card key={episode.id} className="overflow-hidden">

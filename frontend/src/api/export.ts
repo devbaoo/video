@@ -5,7 +5,7 @@ export interface ExportConfig {
   video_bitrate: string
   audio_bitrate: string
   resolution: string | null
-  background_mode: 'keep_low' | 'mute'
+  background_mode: 'keep_low' | 'mute' | 'vocal_remove'
   genre: string
   series_context: string | null
   model: string
@@ -16,7 +16,7 @@ export const DEFAULT_EXPORT_CONFIG: ExportConfig = {
   video_bitrate: '6M',
   audio_bitrate: '192k',
   resolution: null,
-  background_mode: 'keep_low',
+  background_mode: 'vocal_remove',
   genre: '',
   series_context: null,
   model: 'qwen/qwen3.8-max',
@@ -31,6 +31,7 @@ export interface ExportResult {
   title: string
   description: string
   thumbnail_prompt: string
+  has_thumbnail_image: boolean
 }
 
 export function exportEpisode(episodeId: number, config: ExportConfig): Promise<ExportResponse> {

@@ -82,6 +82,7 @@ describe('ExportPanel', () => {
       title: 'Tiêu đề',
       description: 'Mô tả',
       thumbnail_prompt: 'Prompt X',
+      has_thumbnail_image: false,
     })
     const user = userEvent.setup()
 

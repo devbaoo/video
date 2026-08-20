@@ -33,9 +33,11 @@ def build_blur_filter_complex(regions: list[BlurRegion], blur_strength: int = 20
         blurred_label, out_label = f"blurred{i}", f"out{i}"
 
         parts.append(f"[{current_label}]split=2[{main_label}][{branch_label}]")
+        # boxblur radius must be < min(w,h)/2; cap to avoid ffmpeg error on small regions
+        safe_blur = max(1, min(blur_strength, min(w0, h0) // 2 - 1))
         parts.append(
             f"[{branch_label}]crop=w={w0}:h={h0}:x='{x_expr}':y='{y_expr}',"
-            f"boxblur={blur_strength}:2[{blurred_label}]"
+            f"boxblur={safe_blur}:2[{blurred_label}]"
         )
         parts.append(
             f"[{main_label}][{blurred_label}]overlay=x='{x_expr}':y='{y_expr}':"

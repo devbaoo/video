@@ -4,9 +4,15 @@ RUN apt-get update && apt-get install -y \
     ffmpeg \
     curl \
     unzip \
+    libsndfile1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+
+# Install PyTorch CPU (demucs dependency) — CPU-only wheel, smaller than GPU
+RUN pip install --no-cache-dir \
+    torch==2.4.1+cpu torchaudio==2.4.1+cpu \
+    --index-url https://download.pytorch.org/whl/cpu
 
 COPY requirements-docker.txt ./requirements.txt
 RUN pip install --no-cache-dir --upgrade pip && \
